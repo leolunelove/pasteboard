@@ -1,7 +1,7 @@
 {
-  "version": "0.25.0",
-  "build": 29,
-  "bytes": 2040650,
-  "download": "https://github.com/leolunelove/pasteboard/releases/download/v0.25.0/Pasteboard-Mac.zip",
-  "sha256": "b2860f95d330b1fe29881af059293d3682b256888ef1d075e584bc2bdd8a6838"
+  "version": "0.26.0",
+  "build": 30,
+  "bytes": 2051563,
+  "download": "https://github.com/leolunelove/pasteboard/releases/download/v0.26.0/Pasteboard-Mac.zip",
+  "sha256": "7e815f465df0de5f1fe25b82a1040d446192fe75e98a761b2662990cad4e99b0"
 }
