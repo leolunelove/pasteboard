@@ -35,15 +35,20 @@ final class BoardButton: PasteboardHoverButton {
         super.keyDown(with: event)
     }
     var symbolName = "square.grid.2x2"
+    var emphasized = false
     var badge: String?
     var rename: (() -> Void)?
     var dropTarget = false { didSet { needsDisplay = true } }
     override func mouseDown(with event: NSEvent) {
-        if let activate, showsMergeSelection || !event.modifierFlags.intersection([.command, .shift]).isEmpty {
+        if let activate, showsMergeSelection || !event.modifierFlags.intersection([.command, .shift]).isEmpty
+        {
             window?.makeFirstResponder(self)
             activate(event.modifierFlags)
-        } else if event.clickCount == 2, let rename { rename() }
-        else { super.mouseDown(with: event) }
+        } else if event.clickCount == 2, let rename {
+            rename()
+        } else {
+            super.mouseDown(with: event)
+        }
     }
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
@@ -60,7 +65,10 @@ final class BoardButton: PasteboardHoverButton {
             shape.stroke()
         }
         let tint: NSColor = active || selectedForMerge ? .pasteboardAccent : .pasteboardMuted
-        let symbol = NSImage(systemSymbolName: showsMergeSelection ? (selectedForMerge ? "checkmark.circle.fill" : "circle") : symbolName, accessibilityDescription: nil)
+        let symbol = NSImage(
+            systemSymbolName: showsMergeSelection
+                ? (selectedForMerge ? "checkmark.circle.fill" : "circle") : symbolName,
+            accessibilityDescription: nil)
         let config = NSImage.SymbolConfiguration(pointSize: 13, weight: active ? .semibold : .regular)
             .applying(.init(paletteColors: [tint]))
         if showsMergeSelection && selectedForMerge {
@@ -85,8 +93,10 @@ final class BoardButton: PasteboardHoverButton {
         title.draw(
             in: CGRect(x: 32, y: bounds.midY - 8, width: max(1, bounds.width - 40 - badgeWidth), height: 20),
             withAttributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: active || selectedForMerge ? .semibold : .regular),
-                .foregroundColor: active || selectedForMerge ? NSColor.pasteboardInk : NSColor.pasteboardMuted,
+                .font: NSFont.systemFont(
+                    ofSize: 12, weight: active || selectedForMerge || emphasized ? .semibold : .regular),
+                .foregroundColor: active || selectedForMerge
+                    ? NSColor.pasteboardInk : NSColor.pasteboardInk.withAlphaComponent(0.78),
                 .paragraphStyle: paragraph,
             ])
         if let badge, !showsMergeSelection {
@@ -124,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let readyButton = BoardButton(title: "Ready to post", target: nil, action: nil)
     private let backButton = NSButton()
     private var boardControls: [NSView] = []
+    private let outputButton = NSButton()
+    private var shareSession: BoardShareSession?
+    private var preparingShare = false
     private var headerControls: [NSView] = []
     private var headerTitleLimit: NSLayoutConstraint?
     private var headerCountLimit: NSLayoutConstraint?
@@ -182,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let root = Surface(.pasteboardCanvas)
         window.contentView = root
         let sidebar = Surface(.pasteboardChrome)
-        let header = Surface(.pasteboardCanvas)
+        let header = Surface(.pasteboardSurface)
         let footer = Surface(.pasteboardCanvas)
         for view in [sidebar, header, canvas, footer] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -220,6 +233,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             videoWindow = VideoPlayerWindow(store: store, boardID: store.board.id, card: card)
             videoWindow?.present()
         }
+        canvas.onOutput = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .png: exportPNG(nil)
+            case .pdf: exportPDF(nil)
+            case .copyPNG: copyBoardPNG(nil)
+            case .share: shareBoard(nil)
+            case .airDrop: airDropBoard(nil)
+            }
+        }
         canvas.onOpenSocialPost = { [weak self] board, anchor in
             self?.openSocialPost(boardID: board, anchorID: anchor)
         }
@@ -232,7 +255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         overview.mergePages = { [weak self] in self?.mergePages($0) }
         overview.selectionChanged = { [weak self] ids, selecting in
             guard let self else { return }
-            sidebarSelection.set(ids, parent: store.board.id, selecting: selecting, workspace: store.workspace, anchor: overview.selectionAnchor)
+            sidebarSelection.set(
+                ids, parent: store.board.id, selecting: selecting, workspace: store.workspace,
+                anchor: overview.selectionAnchor)
             refreshSidebarSelection()
         }
         overview.goBack = { [weak self] in self?.goToParent(nil) }
@@ -383,49 +408,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func makeSidebar(_ sidebar: NSView) {
-        let brand = label("Pasteboard", size: 20, weight: .semibold)
+        let brand = label("Pasteboard", size: 18, weight: .semibold)
         let mark = NSImageView(image: PasteboardArtwork.smallIcon)
-        mark.translatesAutoresizingMaskIntoConstraints = false
         mark.setAccessibilityLabel("Pasteboard")
-        let subtitle = label("Room for your ideas.", size: 11, color: .pasteboardMuted)
+        let search = BoardButton(title: "Search boards", target: self, action: #selector(showSearch(_:)))
+        search.symbolName = "magnifyingglass"
+        search.badge = "⌘F"
+        search.isBordered = false
+        search.toolTip = "Find boards, notes and images (⌘F)"
         readyButton.target = self
         readyButton.action = #selector(showAllReady(_:))
         readyButton.isBordered = false
         readyButton.symbolName = "checkmark.circle"
-        readyButton.setButtonType(.pushOnPushOff)
-        readyButton.image = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
-        readyButton.imagePosition = .imageLeading
-        readyButton.font = .systemFont(ofSize: 13, weight: .medium)
         readyButton.toolTip = "Ready images and frames from every workspace"
-        readyButton.translatesAutoresizingMaskIntoConstraints = false
-        sidebarSelectButton.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "Select boards for merge")
+        let section = label("Workspaces", size: 11, weight: .semibold, color: .pasteboardMuted)
+        let plus = NSButton(
+            image: NSImage(systemSymbolName: "plus", accessibilityDescription: "New workspace")!,
+            target: self, action: #selector(newBoard(_:)))
+        plus.isBordered = false
+        plus.contentTintColor = .pasteboardMuted
+        plus.toolTip = "New workspace (⌘N)"
+        sidebarSelectButton.image = NSImage(
+            systemSymbolName: "checklist", accessibilityDescription: "Select boards for merge")
         sidebarSelectButton.isBordered = false
         sidebarSelectButton.contentTintColor = .pasteboardMuted
         sidebarSelectButton.target = self
         sidebarSelectButton.action = #selector(toggleSidebarSelection(_:))
         sidebarSelectButton.toolTip = "Select boards to merge · or ⌘-click boards"
         sidebarSelectButton.setAccessibilityLabel("Select boards for merge")
-        sidebarSelectButton.translatesAutoresizingMaskIntoConstraints = false
-        sidebarMergePanel.translatesAutoresizingMaskIntoConstraints = false
         sidebarMergePanel.merge.target = self
         sidebarMergePanel.merge.action = #selector(mergeSidebarBoards(_:))
         sidebarMergePanel.cancel.target = self
         sidebarMergePanel.cancel.action = #selector(cancelSidebarMerge(_:))
         sidebarMergePanel.isHidden = true
         sidebarMergeHeight = sidebarMergePanel.heightAnchor.constraint(equalToConstant: 0)
-        let section = label("WORKSPACES", size: 10, weight: .semibold, color: .pasteboardMuted)
-        let plus = NSButton(
-            image: NSImage(systemSymbolName: "plus", accessibilityDescription: "New Workspace")!,
-            target: self, action: #selector(newBoard(_:)))
-        plus.isBordered = false
-        plus.contentTintColor = .pasteboardAccent
-        plus.toolTip = "New workspace (⌘N)"
-        plus.translatesAutoresizingMaskIntoConstraints = false
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
         sidebarScroll = scroll
         let document = FlippedView()
         document.translatesAutoresizingMaskIntoConstraints = false
@@ -435,7 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rows.spacing = 2
         rows.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(rows)
-        let appearanceLabel = label("Appearance", size: 10, weight: .medium, color: .pasteboardMuted)
+        let appearanceLabel = label("Appearance", size: 10.5, color: .pasteboardMuted)
         appearancePicker.addItems(withTitles: PasteboardAppearance.allCases.map(\.title))
         appearancePicker.selectItem(at: PasteboardAppearance.allCases.firstIndex(of: .current) ?? 0)
         appearancePicker.target = self
@@ -443,85 +463,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         appearancePicker.font = .systemFont(ofSize: 11)
         appearancePicker.controlSize = .small
         appearancePicker.setAccessibilityLabel("Appearance")
-        appearancePicker.toolTip = "Follow your Mac, or choose Light or Dark"
-        appearancePicker.translatesAutoresizingMaskIntoConstraints = false
-        let updates = NSButton(title: "App updates", target: self, action: #selector(showUpdates(_:)))
-        let search = NSButton(title: "Search boards", target: self, action: #selector(showSearch(_:)))
-        let backups = NSButton(title: "Local backups", target: self, action: #selector(showBackups(_:)))
-        for (control, symbol) in [(search, "magnifyingglass"), (backups, "clock.arrow.circlepath")] {
+        let backups = NSButton(title: "Backups", target: self, action: #selector(showBackups(_:)))
+        let updates = NSButton(title: "Updates", target: self, action: #selector(showUpdates(_:)))
+        for (control, symbol) in [(backups, "clock.arrow.circlepath"), (updates, "arrow.down.circle")] {
             control.isBordered = false
             control.font = .systemFont(ofSize: 11, weight: .medium)
             control.contentTintColor = .pasteboardMuted
             control.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             control.imagePosition = .imageLeading
-            control.translatesAutoresizingMaskIntoConstraints = false
         }
-        updates.isBordered = false
-        updates.font = .systemFont(ofSize: 11, weight: .medium)
-        updates.contentTintColor = .pasteboardMuted
-        updates.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
-        updates.imagePosition = .imageLeading
-        updates.toolTip = "Check your version and find the latest Pasteboard build"
-        updates.translatesAutoresizingMaskIntoConstraints = false
+        updates.toolTip = "Check for app updates"
+        backups.toolTip = "Automatic local backups and restore"
+        let line = Surface(NSColor.pasteboardBorder.withAlphaComponent(0.7))
         for view in [
-            mark, brand, subtitle, readyButton, section, plus, scroll, search, backups, updates,
-            appearanceLabel,
-            appearancePicker, sidebarSelectButton, sidebarMergePanel,
+            mark, brand, search, readyButton, section, plus, sidebarSelectButton, scroll,
+            sidebarMergePanel, backups, updates, appearanceLabel, appearancePicker, line,
         ] {
+            view.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            mark.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 55),
-            mark.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 20),
-            mark.widthAnchor.constraint(equalToConstant: 27),
-            mark.heightAnchor.constraint(equalToConstant: 27),
+            mark.topAnchor.constraint(equalTo: sidebar.topAnchor, constant: 52),
+            mark.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 23),
+            mark.widthAnchor.constraint(equalToConstant: 25),
+            mark.heightAnchor.constraint(equalToConstant: 25),
             brand.centerYAnchor.constraint(equalTo: mark.centerYAnchor),
-            brand.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 7),
-            brand.trailingAnchor.constraint(lessThanOrEqualTo: sidebar.trailingAnchor, constant: -15),
-            subtitle.topAnchor.constraint(equalTo: mark.bottomAnchor, constant: 6),
-            subtitle.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 22),
-            readyButton.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 24),
-            readyButton.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
-            readyButton.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -14),
+            brand.leadingAnchor.constraint(equalTo: mark.trailingAnchor, constant: 9),
+            search.topAnchor.constraint(equalTo: mark.bottomAnchor, constant: 25),
+            search.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
+            search.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -14),
+            search.heightAnchor.constraint(equalToConstant: 34),
+            readyButton.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 3),
+            readyButton.leadingAnchor.constraint(equalTo: search.leadingAnchor),
+            readyButton.trailingAnchor.constraint(equalTo: search.trailingAnchor),
             readyButton.heightAnchor.constraint(equalToConstant: 34),
-            section.topAnchor.constraint(equalTo: readyButton.bottomAnchor, constant: 22),
-            section.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            sidebarSelectButton.centerYAnchor.constraint(equalTo: section.centerYAnchor),
-            sidebarSelectButton.trailingAnchor.constraint(equalTo: plus.leadingAnchor, constant: -5),
+            section.topAnchor.constraint(equalTo: readyButton.bottomAnchor, constant: 26),
+            section.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 24),
+            plus.centerYAnchor.constraint(equalTo: section.centerYAnchor),
+            plus.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -17),
+            plus.widthAnchor.constraint(equalToConstant: 24),
+            plus.heightAnchor.constraint(equalToConstant: 24),
+            sidebarSelectButton.centerYAnchor.constraint(equalTo: plus.centerYAnchor),
+            sidebarSelectButton.trailingAnchor.constraint(equalTo: plus.leadingAnchor, constant: -2),
             sidebarSelectButton.widthAnchor.constraint(equalToConstant: 24),
             sidebarSelectButton.heightAnchor.constraint(equalToConstant: 24),
-            plus.centerYAnchor.constraint(equalTo: section.centerYAnchor),
-            plus.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
-            plus.widthAnchor.constraint(equalToConstant: 22),
-            plus.heightAnchor.constraint(equalToConstant: 22),
-            scroll.topAnchor.constraint(equalTo: section.bottomAnchor, constant: 10),
+            scroll.topAnchor.constraint(equalTo: section.bottomAnchor, constant: 12),
             scroll.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 10),
             scroll.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -10),
             scroll.bottomAnchor.constraint(equalTo: sidebarMergePanel.topAnchor, constant: -12),
             sidebarMergePanel.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
             sidebarMergePanel.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -14),
-            sidebarMergePanel.bottomAnchor.constraint(equalTo: search.topAnchor, constant: -14),
+            sidebarMergePanel.bottomAnchor.constraint(equalTo: line.topAnchor, constant: -14),
             sidebarMergeHeight!,
-            search.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            search.bottomAnchor.constraint(equalTo: backups.topAnchor, constant: -3),
-            search.heightAnchor.constraint(equalToConstant: 24),
-            backups.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            backups.bottomAnchor.constraint(equalTo: updates.topAnchor, constant: -3),
-            backups.heightAnchor.constraint(equalToConstant: 24),
             document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
             document.heightAnchor.constraint(greaterThanOrEqualTo: rows.heightAnchor),
             rows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
             rows.trailingAnchor.constraint(equalTo: document.trailingAnchor),
             rows.topAnchor.constraint(equalTo: document.topAnchor),
             rows.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            appearanceLabel.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            appearanceLabel.bottomAnchor.constraint(equalTo: appearancePicker.topAnchor, constant: -6),
-            updates.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            updates.bottomAnchor.constraint(equalTo: appearanceLabel.topAnchor, constant: -18),
+            line.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 22),
+            line.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
+            line.heightAnchor.constraint(equalToConstant: 1),
+            line.bottomAnchor.constraint(equalTo: backups.topAnchor, constant: -12),
+            backups.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 22),
+            backups.bottomAnchor.constraint(equalTo: appearancePicker.topAnchor, constant: -12),
+            backups.heightAnchor.constraint(equalToConstant: 24),
+            updates.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
+            updates.centerYAnchor.constraint(equalTo: backups.centerYAnchor),
             updates.heightAnchor.constraint(equalToConstant: 24),
-            appearancePicker.leadingAnchor.constraint(equalTo: subtitle.leadingAnchor),
-            appearancePicker.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -25),
-            appearancePicker.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -21),
+            appearanceLabel.leadingAnchor.constraint(equalTo: backups.leadingAnchor),
+            appearanceLabel.centerYAnchor.constraint(equalTo: appearancePicker.centerYAnchor),
+            appearancePicker.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
+            appearancePicker.widthAnchor.constraint(equalToConstant: 111),
+            appearancePicker.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -19),
         ])
     }
 
@@ -529,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let rename = NSClickGestureRecognizer(target: self, action: #selector(renameBoard(_:)))
         rename.numberOfClicksRequired = 2
         titleLabel.addGestureRecognizer(rename)
-        titleLabel.toolTip = "Double-click to rename this workspace or page"
+        titleLabel.toolTip = "Double-click to rename"
         titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         titleLabel.textColor = .pasteboardInk
         titleLabel.lineBreakMode = .byTruncatingTail
@@ -539,16 +553,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         countLabel.lineBreakMode = .byTruncatingTail
         countLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         groupButton = button("Group", symbol: "square.3.layers.3d", action: #selector(toggleGrouping(_:)))
-        groupButton.toolTip = "Group (⌘G) / Ungroup (⇧⌘G). Drag a group corner to resize in proportion."
-        let colour = button("Colour", symbol: "paintpalette", action: #selector(addColour(_:)))
-        colour.toolTip = "Add a colour box with a visible HEX value (S)"
-        let note = button("Note", symbol: "text.badge.plus", action: #selector(addNote(_:)))
-        note.toolTip = "Add a text note (T)"
-        let image = button("Media", symbol: "photo.on.rectangle", action: #selector(importImages(_:)))
-        image.toolTip = "Add images or videos from your Mac (⌘O)"
+        groupButton.toolTip = "Group selected items (⌘G) / Ungroup (⇧⌘G)"
+        let add = button("Add", symbol: "plus", action: #selector(showAddMenu(_:)))
+        add.toolTip = "Add a note, media or colour"
         let paste = button(
             "Paste", symbol: "doc.on.clipboard", action: #selector(pasteToBoard(_:)), primary: true)
-        paste.toolTip = "Paste images, videos, YouTube links or text (⌘V)"
+        paste.toolTip = "Paste images, text, SVG or video (⌘V)"
+        outputButton.title = "Export & Share"
+        outputButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
+        outputButton.imagePosition = .imageLeading
+        outputButton.isBordered = false
+        outputButton.font = .systemFont(ofSize: 11.5, weight: .medium)
+        outputButton.contentTintColor = .pasteboardInk
+        outputButton.target = self
+        outputButton.action = #selector(showOutputMenu(_:))
+        outputButton.toolTip = "Export & Share · PNG, PDF, Copy Image, AirDrop"
+        outputButton.setAccessibilityLabel("Export & Share")
+        let actions = NSStackView(views: [groupButton!, add, paste, outputButton])
+        actions.spacing = 8
+        actions.alignment = .centerY
+        actions.setHuggingPriority(.required, for: .horizontal)
+        headerControls = [actions]
         backButton.image = NSImage(
             systemSymbolName: "chevron.left", accessibilityDescription: "Back to parent folder")
         backButton.isBordered = false
@@ -556,53 +581,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         backButton.target = self
         backButton.action = #selector(goToParent(_:))
         backButton.setAccessibilityLabel("Back to parent folder")
-        for view in [backButton, titleLabel, countLabel, groupButton!, colour, note, image, paste] {
+        for view in [backButton, titleLabel, countLabel, actions] {
             view.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(view)
         }
-        headerControls = [groupButton!, colour, note, image, paste]
-        headerTitleLimit = titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: groupButton.leadingAnchor, constant: -18)
-        headerCountLimit = countLabel.trailingAnchor.constraint(lessThanOrEqualTo: groupButton.leadingAnchor, constant: -16)
+        headerTitleLimit = titleLabel.trailingAnchor.constraint(
+            lessThanOrEqualTo: actions.leadingAnchor, constant: -20)
+        headerCountLimit = countLabel.trailingAnchor.constraint(
+            lessThanOrEqualTo: actions.leadingAnchor, constant: -20)
         NSLayoutConstraint.activate([
             headerTitleLimit!, headerCountLimit!,
+            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 42),
+            titleLabel.topAnchor.constraint(equalTo: header.topAnchor, constant: 38),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -28),
+            countLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            countLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
             countLabel.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -28),
             backButton.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
             backButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             backButton.widthAnchor.constraint(equalToConstant: 24),
             backButton.heightAnchor.constraint(equalToConstant: 28),
-            titleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 42),
-            titleLabel.topAnchor.constraint(equalTo: header.topAnchor, constant: 40),
-            countLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            countLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
-            paste.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -22),
-            paste.centerYAnchor.constraint(equalTo: header.topAnchor, constant: 58),
-            paste.heightAnchor.constraint(equalToConstant: 32),
+            actions.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -22),
+            actions.centerYAnchor.constraint(equalTo: header.topAnchor, constant: 57),
+            groupButton.widthAnchor.constraint(equalToConstant: 76),
+            groupButton.heightAnchor.constraint(equalToConstant: 31),
+            add.widthAnchor.constraint(equalToConstant: 66), add.heightAnchor.constraint(equalToConstant: 31),
             paste.widthAnchor.constraint(equalToConstant: 82),
-            image.trailingAnchor.constraint(equalTo: paste.leadingAnchor, constant: -6),
-            image.centerYAnchor.constraint(equalTo: paste.centerYAnchor),
-            image.heightAnchor.constraint(equalTo: paste.heightAnchor),
-            image.widthAnchor.constraint(equalToConstant: 74),
-            note.trailingAnchor.constraint(equalTo: image.leadingAnchor, constant: -6),
-            note.centerYAnchor.constraint(equalTo: paste.centerYAnchor),
-            note.heightAnchor.constraint(equalTo: paste.heightAnchor),
-            note.widthAnchor.constraint(equalToConstant: 68),
-            colour.trailingAnchor.constraint(equalTo: note.leadingAnchor, constant: -6),
-            colour.centerYAnchor.constraint(equalTo: paste.centerYAnchor),
-            colour.heightAnchor.constraint(equalTo: paste.heightAnchor),
-            colour.widthAnchor.constraint(equalToConstant: 78),
-            groupButton.trailingAnchor.constraint(equalTo: colour.leadingAnchor, constant: -6),
-            groupButton.centerYAnchor.constraint(equalTo: paste.centerYAnchor),
-            groupButton.heightAnchor.constraint(equalTo: paste.heightAnchor),
-            groupButton.widthAnchor.constraint(equalToConstant: 74),
+            paste.heightAnchor.constraint(equalToConstant: 31),
+            outputButton.widthAnchor.constraint(equalToConstant: 116),
+            outputButton.heightAnchor.constraint(equalToConstant: 31),
         ])
+    }
+    @objc func showAddMenu(_ sender: NSButton) {
+        let menu = NSMenu(title: "Add to Board")
+        for (title, action, symbol) in [
+            ("Text note", #selector(addNote(_:)), "text.alignleft"),
+            ("Images or videos…", #selector(importImages(_:)), "photo"),
+            ("Colour swatch…", #selector(addColour(_:)), "circle.lefthalf.filled"),
+        ] {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY + 6), in: sender)
     }
 
     func makeFooter(_ footer: NSView) {
         statusLabel.font = .systemFont(ofSize: 10)
         statusLabel.textColor = .pasteboardMuted
         statusLabel.lineBreakMode = .byTruncatingTail
-        let help = label("Tab to find items  ·  Space + drag to pan", size: 10, color: .pasteboardMuted)
+        let help = label("Space to pan  ·  ⌘V to paste", size: 10, color: .pasteboardMuted)
         let minus = NSButton(title: "−", target: self, action: #selector(zoomOut(_:)))
         let plus = NSButton(title: "+", target: self, action: #selector(zoomIn(_:)))
         zoomButton = NSButton(title: "100%", target: self, action: #selector(showZoomMenu(_:)))
@@ -651,7 +679,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func refresh() {
-        let focusedSidebarID = (window?.firstResponder as? BoardButton)?.identifier.flatMap { UUID(uuidString: $0.rawValue) }
+        let focusedSidebarID = (window?.firstResponder as? BoardButton)?.identifier.flatMap {
+            UUID(uuidString: $0.rawValue)
+        }
         if revealedSidebarBoard != store.board.id {
             sidebarSelection.clear()
             overview.setMergeSelection([], selecting: false)
@@ -667,10 +697,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window?.title = "\(titleLabel.stringValue) — Pasteboard"
         readyButton.title = "Ready to post"
         let readyCount = store.allReadyPosts.count
-        readyButton.badge = readyCount > 99 ? "99+" : "\(readyCount)"
+        readyButton.badge = readyCount == 0 ? nil : readyCount > 99 ? "99+" : "\(readyCount)"
         readyButton.active = showsGlobalReady
         readyButton.setAccessibilityLabel("Ready to post, \(readyCount) posts across all workspaces")
-        backButton.isHidden = isOverview || store.board.parentID == nil
+        backButton.isHidden = showsGlobalReady || store.board.parentID == nil
         backButton.toolTip = store.board.parentID.flatMap { parent in
             store.workspace.boards.first(where: { $0.id == parent }).map { "Back to " + $0.name }
         }
@@ -696,7 +726,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     for child in store.workspace.pages(in: board.id) { append(child, depth: depth + 1) }
                 }
             }
-            for root in store.workspace.roots { append(root, depth: 0) }
+            for root in store.workspace.roots {
+                append(root, depth: 0)
+                if let last = rows.arrangedSubviews.last { rows.setCustomSpacing(12, after: last) }
+            }
         }
         // Reveal the destination on launch and navigation, without pulling the
         // sidebar back while someone scrolls it to browse or transfer items.
@@ -736,6 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let children = store.workspace.pages(in: board.id)
         let container = board.parentID == nil || board.isFolder == true || !children.isEmpty
         let button = BoardButton(title: board.name, target: self, action: #selector(selectBoard(_:)))
+        button.emphasized = board.parentID == nil
         button.identifier = .init(board.id.uuidString)
         button.active = !showsGlobalReady && board.id == store.board.id
         button.symbolName =
@@ -745,7 +779,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 ? "folder"
                 : (board.sections?.isEmpty == false ? "rectangle.3.group" : "rectangle.on.rectangle")
         let count = container ? children.count : board.cards.count
-        button.badge = count > 99 ? "99+" : "\(count)"
+        button.badge = count == 0 ? nil : count > 99 ? "99+" : "\(count)"
         button.isBordered = false
         button.translatesAutoresizingMaskIntoConstraints = false
         button.toolTip = store.workspace.path(for: board) + " · Right-click for options"
@@ -760,8 +794,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if container {
             actions += [("New Board…", #selector(newPage(_:))), ("New Folder…", #selector(newFolder(_:)))]
         } else {
-            actions += [("Select for Merge", #selector(beginSidebarMerge(_:))),
-                ("Turn into Folder…", #selector(convertToFolder(_:)))]
+            actions += [
+                ("Select for Merge", #selector(beginSidebarMerge(_:))),
+                ("Turn into Folder…", #selector(convertToFolder(_:))),
+            ]
         }
         actions += [("Rename…", #selector(renameBoard(_:)))]
         for (title, selector) in actions {
@@ -854,6 +890,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let ungroup = !canvas.canGroup && canvas.canUngroup
         groupButton?.title = ungroup ? "Ungroup" : "Group"
         groupButton?.isEnabled = !showsGlobalReady && (canvas.canGroup || canvas.canUngroup)
+        groupButton?.isHidden = !(canvas.canGroup || canvas.canUngroup)
         groupButton?.setAccessibilityLabel(ungroup ? "Ungroup selected items" : "Group selected items")
     }
     private func hoverPage(at point: CGPoint, ids: Set<UUID>) -> UUID? {
@@ -952,7 +989,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func activateSidebarBoard(_ id: UUID, modifiers: NSEvent.ModifierFlags = []) {
         guard !store.workspace.isContainer(id),
-            sidebarSelection.selecting || !modifiers.intersection([.command, .shift]).isEmpty else {
+            sidebarSelection.selecting || !modifiers.intersection([.command, .shift]).isEmpty
+        else {
             navigate(to: id)
             return
         }
@@ -973,8 +1011,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         sidebarSelectButton.setAccessibilityValue(selecting ? "Selecting boards" : "Not selecting")
         sidebarMergePanel.isHidden = !selecting
         sidebarMergeHeight?.constant = selecting ? 96 : 0
-        sidebarMergePanel.title.stringValue = ids.isEmpty ? "Select boards to merge" : "\(ids.count) board\(ids.count == 1 ? "" : "s") selected"
-        sidebarMergePanel.detail.stringValue = ids.count < 2 ? "Choose two or more in one folder" : "Each becomes a named section"
+        sidebarMergePanel.title.stringValue =
+            ids.isEmpty ? "Select boards to merge" : "\(ids.count) board\(ids.count == 1 ? "" : "s") selected"
+        sidebarMergePanel.detail.stringValue =
+            ids.count < 2 ? "Choose two or more in one folder" : "Each becomes a named section"
         sidebarMergePanel.merge.isEnabled = store.canMergeBoards(ids)
         sidebarMergePanel.merge.title = ids.count >= 2 ? "Merge \(ids.count) boards…" : "Merge boards"
         for (_, id, button) in sidebarTargets {
@@ -984,30 +1024,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             button.showsMergeSelection = selecting && eligible && board?.parentID == sidebarSelection.parentID
             if let board {
                 let count = eligible ? board.cards.count : store.workspace.pages(in: id).count
-                button.setAccessibilityLabel(board.name + (eligible ? " board" : " folder")
-                    + (ids.contains(id) ? ", selected for merge" : "") + ", \(count) \(eligible ? "items" : "boards and folders")")
-                button.toolTip = store.workspace.path(for: board)
+                button.setAccessibilityLabel(
+                    board.name + (eligible ? " board" : " folder")
+                        + (ids.contains(id) ? ", selected for merge" : "")
+                        + ", \(count) \(eligible ? "items" : "boards and folders")")
+                button.toolTip =
+                    store.workspace.path(for: board)
                     + (eligible ? " · ⌘-click to select for merge" : " · Right-click for options")
             }
             if let item = button.menu?.items.first(where: { $0.action == #selector(beginSidebarMerge(_:)) }) {
                 item.title = ids.contains(id) ? "Deselect for Merge" : "Select for Merge"
             }
-            if let previous = button.menu?.items.first(where: { $0.action == #selector(mergeSidebarBoards(_:)) }) {
+            if let previous = button.menu?.items.first(where: {
+                $0.action == #selector(mergeSidebarBoards(_:))
+            }) {
                 button.menu?.removeItem(previous)
             }
             if ids.contains(id), store.canMergeBoards(ids) {
-                let item = NSMenuItem(title: "Merge \(ids.count) Boards…", action: #selector(mergeSidebarBoards(_:)), keyEquivalent: "")
+                let item = NSMenuItem(
+                    title: "Merge \(ids.count) Boards…", action: #selector(mergeSidebarBoards(_:)),
+                    keyEquivalent: "")
                 item.target = self
                 button.menu?.insertItem(item, at: 1)
             }
         }
         if !showsGlobalReady && store.showsWorkspaceOverview {
-            overview.setMergeSelection(sidebarSelection.parentID == store.board.id ? ids : [],
-                selecting: selecting && sidebarSelection.parentID == store.board.id, anchor: sidebarSelection.anchor)
+            overview.setMergeSelection(
+                sidebarSelection.parentID == store.board.id ? ids : [],
+                selecting: selecting && sidebarSelection.parentID == store.board.id,
+                anchor: sidebarSelection.anchor)
         }
     }
     @objc func toggleSidebarSelection(_ sender: Any?) {
-        if sidebarSelection.selecting { cancelSidebarMerge(sender); return }
+        if sidebarSelection.selecting {
+            cancelSidebarMerge(sender)
+            return
+        }
         let parent = store.workspace.isContainer(store.board.id) ? store.board.id : store.board.parentID
         guard let parent else { return }
         sidebarSelection.set([], parent: parent, selecting: true, workspace: store.workspace)
@@ -1028,15 +1080,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func mergeSidebarBoards(_ sender: Any?) {
         sidebarSelection.reconcile(store.workspace)
-        guard store.canMergeBoards(sidebarSelection.ids) else { refreshSidebarSelection(); return }
+        guard store.canMergeBoards(sidebarSelection.ids) else {
+            refreshSidebarSelection()
+            return
+        }
         mergePages(sidebarSelection.ids)
     }
     func handleSidebarSelectionKey(_ event: NSEvent) -> Bool {
         guard sidebarSelection.selecting else { return false }
-        if event.keyCode == 53 { cancelSidebarMerge(nil); return true }
-        if event.keyCode == 36 || event.keyCode == 76 { mergeSidebarBoards(nil); return true }
+        if event.keyCode == 53 {
+            cancelSidebarMerge(nil)
+            return true
+        }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            mergeSidebarBoards(nil)
+            return true
+        }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a",
-            let parent = sidebarSelection.parentID {
+            let parent = sidebarSelection.parentID
+        {
             let ids = Set(sidebarSelection.eligible(in: parent, workspace: store.workspace))
             sidebarSelection.set(ids, parent: parent, selecting: true, workspace: store.workspace)
             refreshSidebarSelection()
@@ -1319,19 +1381,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if backupsWindow == nil { backupsWindow = BackupsWindowController(store: store) }
         backupsWindow?.present()
     }
+    var canOutputBoard: Bool {
+        !showsGlobalReady && !store.showsWorkspaceOverview && !store.board.cards.isEmpty
+            && !canvas.hasPendingImports && !canvas.isCropping && !canvas.hasPointerInteraction
+    }
+    func boardOutput(selectionOnly: Bool? = nil) -> BoardOutput {
+        let selected = selectionOnly ?? !canvas.selection.isEmpty
+        return BoardOutput(
+            cards: store.board.cards.filter { !selected || canvas.selection.contains($0.id) },
+            assets: store.directory.appendingPathComponent("Assets"), name: store.board.name,
+            selectionOnly: selected)
+    }
+    func outputMenu() -> NSMenu {
+        let menu = NSMenu(title: "Export & Share")
+        let scope = menu.addItem(
+            withTitle: canvas.selection.isEmpty
+                ? "Whole board" : "Selected items · \(canvas.selection.count)", action: nil, keyEquivalent: ""
+        )
+        scope.isEnabled = false
+        for (title, action, symbol) in [
+            ("Export PNG…", #selector(exportPNG(_:)), "photo"),
+            ("Export PDF…", #selector(exportPDF(_:)), "doc"),
+            ("Copy as PNG", #selector(copyBoardPNG(_:)), "doc.on.doc"),
+            ("AirDrop…", #selector(airDropBoard(_:)), "airdrop"),
+            ("Share…", #selector(shareBoard(_:)), "square.and.arrow.up"),
+        ] {
+            if title == "AirDrop…" { menu.addItem(.separator()) }
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+        return menu
+    }
+    @objc func showOutputMenu(_ sender: Any?) {
+        canvas.finishEditing()
+        outputMenu().popUp(
+            positioning: nil, at: CGPoint(x: 0, y: outputButton.bounds.maxY + 6), in: outputButton)
+    }
     @objc func exportPNG(_ sender: Any?) { exportArtwork(pdf: false) }
     @objc func exportPDF(_ sender: Any?) { exportArtwork(pdf: true) }
     func exportArtwork(pdf: Bool) {
         canvas.finishEditing()
+        guard canOutputBoard else { return }
+        let whole = boardOutput(selectionOnly: false)
+        let selected = boardOutput(selectionOnly: true)
         let panel = NSSavePanel()
         panel.title = pdf ? "Export PDF" : "Export PNG"
         panel.allowedContentTypes = [pdf ? .pdf : .png]
-        panel.nameFieldStringValue = store.board.name + (pdf ? ".pdf" : ".png")
+        panel.nameFieldStringValue = whole.name + (pdf ? ".pdf" : ".png")
         let scope = NSPopUpButton()
         scope.addItems(withTitles: ["Whole canvas", "Selected items"])
-        scope.selectItem(at: canvas.selection.isEmpty ? 0 : 1)
+        scope.selectItem(at: selected.cards.isEmpty ? 0 : 1)
         scope.menu?.autoenablesItems = false
-        scope.item(at: 1)?.isEnabled = !canvas.selection.isEmpty
+        scope.item(at: 1)?.isEnabled = !selected.cards.isEmpty
         let scale = NSPopUpButton()
         scale.addItems(withTitles: ["1× size", "2× size"])
         let transparent = NSButton(checkboxWithTitle: "Transparent background", target: nil, action: nil)
@@ -1343,10 +1445,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.accessoryView = accessories
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
-            let cards =
-                scope.indexOfSelectedItem == 1
-                ? store.board.cards.filter { self.canvas.selection.contains($0.id) } : store.board.cards
-            let export = BoardExport(cards: cards, assets: store.directory.appendingPathComponent("Assets"))
+            let export = (scope.indexOfSelectedItem == 1 ? selected : whole).artwork
             let alpha = transparent.state == .on
             let factor: CGFloat = scale.indexOfSelectedItem == 1 ? 2 : 1
             store.status?("Exporting…")
@@ -1361,6 +1460,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
     }
+    @objc func copyBoardPNG(_ sender: Any?) {
+        canvas.finishEditing()
+        guard canOutputBoard else { return }
+        let output = boardOutput()
+        store.status?("Preparing image…")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let data = try output.png()
+                DispatchQueue.main.async {
+                    let item = NSPasteboardItem()
+                    item.setData(data, forType: .png)
+                    NSPasteboard.general.clearContents()
+                    if NSPasteboard.general.writeObjects([item]) {
+                        self?.store.status?("PNG copied")
+                    } else {
+                        self?.canvas.showError(BoardExport.error("The image could not be copied."))
+                    }
+                }
+            } catch { DispatchQueue.main.async { self?.canvas.showError(error) } }
+        }
+    }
+    @objc func shareBoard(_ sender: Any?) { shareArtwork(airDrop: false) }
+    @objc func airDropBoard(_ sender: Any?) { shareArtwork(airDrop: true) }
+    func shareArtwork(airDrop: Bool) {
+        canvas.finishEditing()
+        guard canOutputBoard, !preparingShare, shareSession == nil else { return }
+        let output = boardOutput()
+        preparingShare = true
+        store.status?("Preparing image for \(airDrop ? "AirDrop" : "sharing")…")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let file = try output.prepareShare()
+                DispatchQueue.main.async {
+                    guard let self else {
+                        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                        return
+                    }
+                    self.preparingShare = false
+                    guard self.window.isVisible else {
+                        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+                        return
+                    }
+                    let session = BoardShareSession(
+                        file: file, source: self.outputButton.isHidden ? self.canvas : self.outputButton)
+                    self.shareSession = session
+                    session.completion = { [weak self] message, error in
+                        self?.shareSession = nil
+                        if let error {
+                            self?.canvas.showError(error)
+                        } else {
+                            self?.store.status?(message ?? "Sharing cancelled")
+                        }
+                    }
+                    self.store.status?(airDrop ? "Choose your phone in AirDrop" : "Choose where to share")
+                    session.present(airDrop: airDrop)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.preparingShare = false
+                    self?.canvas.showError(error)
+                }
+            }
+        }
+    }
     @objc func zoomOut(_ sender: Any?) { canvas.animateZoom(to: canvas.requestedZoom / 1.2) }
     @objc func resetZoom(_ sender: Any?) { canvas.animateZoom(to: 1) }
     @objc func toggleMinimap(_ sender: Any?) {
@@ -1372,6 +1535,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         UserDefaults.standard.set(canvas.snappingEnabled, forKey: "SnapToObjects")
     }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let action = menuItem.action,
+            [
+                #selector(exportPNG(_:)), #selector(exportPDF(_:)), #selector(copyBoardPNG(_:)),
+                #selector(shareBoard(_:)), #selector(airDropBoard(_:)),
+            ].contains(action)
+        {
+            return canOutputBoard
+                && (!(action == #selector(shareBoard(_:)) || action == #selector(airDropBoard(_:)))
+                    || (!preparingShare && shareSession == nil))
+        }
         if showsGlobalReady, menuItem.representedObject == nil, let action = menuItem.action,
             [
                 #selector(renameBoard(_:)), #selector(deleteBoard(_:)), #selector(newPage(_:)),
@@ -1476,7 +1649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let alert = NSAlert()
         alert.messageText = "Make yourself some space."
         alert.informativeText =
-            "⌘N  New workspace\n⇧⌘N  New board in the current folder\nClick + beside a workspace or folder  Add a board\nFile → New Folder  Organise boards inside folders\nRight-click a board → Turn into Folder  Keep its items in an inner board\n⌘-click sidebar boards / right-click → Select for Merge\nShift-click  Select a range in one folder\nMerge boards in the sidebar or overview  Combine designs as named sections\nEsc / Done  Leave board selection\nClick a section title / Sections menu  Zoom into a design\n⌘[  Back to parent folder\nDouble-click a sidebar name or right-click → Rename\nRight-click a workspace or page → Delete\nLocal backups  Restore deleted content\nClick a workspace chevron  Collapse / expand pages\nDrag images, notes, or a group onto a sidebar page  Move them\n⌘Z / ⇧⌘Z  Undo / redo across pages\nApp updates → Update and Relaunch  Install the latest local build\n\nS / Colour  Add a colour swatch with a visible HEX code\nDouble-click a swatch  Edit its colour\nRight-click a swatch → Copy HEX\n\n⌘V  Paste images, SVG artwork/markup, or text\n⌘O  Add images, videos or text files\nPlay button / double-click video  Open the player\nPaste a YouTube link  Add a playable video card\nReady to post at top of sidebar  All marked images across workspaces\nT / double-click blank space  Add a note\nDouble-click a note  Edit its text\nEsc / click outside a note  Finish editing\nSpace + drag / two-finger scroll  Pan\nPinch / ⌘ + or −  Zoom\nTab / ⇧Tab  Focus next / previous item or group\nMinimap  Click to jump; drag the view to pan\nView → Show Minimap  Show / hide the overview\n⌘0  Fit everything\nEdges, centres, and equal gaps snap while dragging\nOption while dragging  Temporarily bypass snapping\nView → Snap to Objects  Turn snapping on or off\nShift-click / drag empty space  Select items\n⌘G / ⇧⌘G  Group / ungroup selection\nDrag a group corner  Scale images, notes, text, and spacing together\n⌘D  Duplicate selection\nDelete  Remove selection\n⌘Z / ⇧⌘Z  Undo / redo\nRight-click a note  Change its colour\n\nDouble-click an image / ⇧⌘C  Crop image\nDrag crop edges or corners; drag inside to reposition\nReturn / Esc  Apply / cancel crop\nEdit → Reset Image Crop  Restore the original\n⇧⌘L  Lock / unlock selection\n⌘F  Search notes, boards, sources and text in images\n⇧⌘E  Export PNG (selection or whole board)\nFile → Export PDF  Export a single-page PDF\nRight-click → Edit Source Link / Open Source\nSidebar → Local backups  Back up or restore as new boards\n\nEverything saves locally. Automatic checkpoints include images. File → Export Board Copy creates a portable backup containing the images too."
+            "⌘N  New workspace\n⇧⌘N  New board in the current folder\nClick + beside a workspace or folder  Add a board\nFile → New Folder  Organise boards inside folders\nRight-click a board → Turn into Folder  Keep its items in an inner board\n⌘-click sidebar boards / right-click → Select for Merge\nShift-click  Select a range in one folder\nMerge boards in the sidebar or overview  Combine designs as named sections\nEsc / Done  Leave board selection\nClick a section title / Sections menu  Zoom into a design\n⌘[  Back to parent folder\nDouble-click a sidebar name or right-click → Rename\nRight-click a workspace or page → Delete\nLocal backups  Restore deleted content\nClick a workspace chevron  Collapse / expand pages\nDrag images, notes, or a group onto a sidebar page  Move them\n⌘Z / ⇧⌘Z  Undo / redo across pages\nApp updates → Update and Relaunch  Install the latest local build\n\nS / Colour  Add a colour swatch with a visible HEX code\nDouble-click a swatch  Edit its colour\nRight-click a swatch → Copy HEX\n\n⌘V  Paste images, SVG artwork/markup, or text\n⌘O  Add images, videos or text files\nPlay button / double-click video  Open the player\nPaste a YouTube link  Add a playable video card\nReady to post at top of sidebar  All marked images across workspaces\nT / double-click blank space  Add a note\nDouble-click a note  Edit its text\nEsc / click outside a note  Finish editing\nSpace + drag / two-finger scroll  Pan\nPinch / ⌘ + or −  Zoom\nTab / ⇧Tab  Focus next / previous item or group\nMinimap  Click to jump; drag the view to pan\nView → Show Minimap  Show / hide the overview\n⌘0  Fit everything\nEdges, centres, and equal gaps snap while dragging\nOption while dragging  Temporarily bypass snapping\nView → Snap to Objects  Turn snapping on or off\nShift-click / drag empty space  Select items\n⌘G / ⇧⌘G  Group / ungroup selection\nDrag a group corner  Scale images, notes, text, and spacing together\n⌘D  Duplicate selection\nDelete  Remove selection\n⌘Z / ⇧⌘Z  Undo / redo\nRight-click a note  Change its colour\n\nDouble-click an image / ⇧⌘C  Crop image\nDrag crop edges or corners; drag inside to reposition\nReturn / Esc  Apply / cancel crop\nEdit → Reset Image Crop  Restore the original\n⇧⌘L  Lock / unlock selection\n⌘F  Search notes, boards, sources and text in images\nExport & Share (top right)  PNG, PDF, Copy as PNG, AirDrop and Share\nRight-click selected items → AirDrop  Send to your phone without saving a file\n⇧⌘E  Export PNG (selection or whole board)\nFile → Export PDF  Export a single-page PDF\nRight-click → Edit Source Link / Open Source\nSidebar → Local backups  Back up or restore as new boards\n\nEverything saves locally. Automatic checkpoints include images. File → Export Board Copy creates a portable backup containing the images too."
         alert.beginSheetModal(for: window)
     }
     @objc func runSelfCheck(_ sender: Any?) {
@@ -1541,6 +1714,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         item(file, "Save Now", #selector(saveNow(_:)), "s", target: self)
         item(file, "Export PNG…", #selector(exportPNG(_:)), "e", [.command, .shift], target: self)
         item(file, "Export PDF…", #selector(exportPDF(_:)), target: self)
+        item(file, "Copy as PNG", #selector(copyBoardPNG(_:)), target: self)
+        item(file, "AirDrop…", #selector(airDropBoard(_:)), target: self)
+        item(file, "Share…", #selector(shareBoard(_:)), target: self)
         item(
             file, "Export Workspace or Page Copy…", #selector(exportBoard(_:)), "s", [.command, .shift],
             target: self)

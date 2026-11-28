@@ -60,7 +60,7 @@ final class BoardMinimap: NSView {
     private(set) var artworkGeneration = 0
     override var isFlipped: Bool { true }
     var mapArea: CGRect {
-        CGRect(x: 12, y: 30, width: max(0, bounds.width - 24), height: max(0, bounds.height - 54))
+        CGRect(x: 12, y: 30, width: max(0, bounds.width - 24), height: max(0, bounds.height - 42))
     }
     var viewport: CGRect {
         CGRect(
@@ -136,12 +136,9 @@ final class BoardMinimap: NSView {
             CTLineDraw(line, context)
             context.restoreGState()
         }
-        label("BOARD MAP", x: 12, y: 8, size: 9, color: NSColor.pasteboardMuted.cgColor)
+        label("Navigator", x: 12, y: 8, size: 9, color: NSColor.pasteboardMuted.cgColor)
         label(
             "\(Int((canvas.zoom * 100).rounded()))%", x: bounds.width - 47, y: 8, size: 9,
-            color: NSColor.pasteboardMuted.cgColor)
-        label(
-            "Click or drag to move", x: 12, y: bounds.height - 20, size: 9,
             color: NSColor.pasteboardMuted.cgColor)
         guard let geometry else { return }
         context.saveGState()

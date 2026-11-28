@@ -79,11 +79,13 @@ final class PagePreviewButton: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.pasteboardSurface.setFill()
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
         shape.fill()
         (selectedForMerge
             ? NSColor.pasteboardAccent
-            : hovering ? NSColor.pasteboardAccent.withAlphaComponent(0.4) : NSColor.pasteboardBorder.withAlphaComponent(0.75)).setStroke()
+            : hovering
+                ? NSColor.pasteboardAccent.withAlphaComponent(0.4)
+                : NSColor.pasteboardBorder.withAlphaComponent(0.75)).setStroke()
         shape.lineWidth = selectedForMerge ? 2 : 1
         shape.stroke()
         if isFolder, bounds.height < 150 {
@@ -91,7 +93,7 @@ final class PagePreviewButton: NSButton {
             drawKeyboardFocus()
             return
         }
-        let preview = CGRect(x: 9, y: 9, width: bounds.width - 18, height: bounds.height - 77)
+        let preview = CGRect(x: 2, y: 2, width: bounds.width - 4, height: bounds.height - 67)
         NSColor.pasteboardCanvas.setFill()
         NSBezierPath(roundedRect: preview, xRadius: 8, yRadius: 8).fill()
         if isFolder {
@@ -154,15 +156,15 @@ final class PagePreviewButton: NSButton {
         let truncation = NSMutableParagraphStyle()
         truncation.lineBreakMode = .byTruncatingTail
         (page.name as NSString).draw(
-            in: CGRect(x: 15, y: bounds.height - 51, width: bounds.width - 32, height: 23),
+            in: CGRect(x: 16, y: bounds.height - 51, width: bounds.width - 32, height: 23),
             withAttributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
                 .foregroundColor: NSColor.pasteboardInk, .paragraphStyle: truncation,
             ])
         ((subtitle ?? "\(page.cards.count) \(page.cards.count == 1 ? "item" : "items")") as NSString).draw(
-            in: CGRect(x: 15, y: bounds.height - 28, width: bounds.width - 32, height: 18),
+            in: CGRect(x: 16, y: bounds.height - 28, width: bounds.width - 32, height: 18),
             withAttributes: [
-                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.pasteboardMuted,
+                .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.pasteboardMuted,
                 .paragraphStyle: truncation,
             ])
         if showsSelection && !isFolder {
@@ -208,7 +210,9 @@ final class PagePreviewButton: NSButton {
                 .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
                 .foregroundColor: NSColor.pasteboardInk, .paragraphStyle: truncation,
             ])
-        let count = childCount == 0 ? "Empty folder" : "\(childCount) \(childCount == 1 ? "board or folder" : "boards & folders")"
+        let count =
+            childCount == 0
+            ? "Empty folder" : "\(childCount) \(childCount == 1 ? "board or folder" : "boards & folders")"
         (count as NSString).draw(
             in: CGRect(x: 74, y: bounds.midY + 4, width: bounds.width - 105, height: 18),
             withAttributes: [
@@ -278,7 +282,7 @@ final class WorkspaceOverview: NSView {
         scroll.autohidesScrollers = true
         scroll.documentView = document
         addSubview(scroll)
-        heading.font = .systemFont(ofSize: 21, weight: .semibold)
+        heading.font = .systemFont(ofSize: 19, weight: .semibold)
         heading.textColor = .pasteboardInk
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .pasteboardMuted
@@ -360,7 +364,7 @@ final class WorkspaceOverview: NSView {
         detail.isHidden = globally
         create.isHidden = globally
         createFolder.isHidden = globally
-        back.isHidden = globally || parentID == nil
+        back.isHidden = true
         readySnapshot = posts
         readyPaths = paths
         for tile in readyTiles { tile.removeFromSuperview() }
@@ -390,7 +394,8 @@ final class WorkspaceOverview: NSView {
         pageSnapshot = pages
         let folderCount = pages.filter { $0.isFolder == true || (counts[$0.id] ?? 0) > 0 }.count
         let boardCount = pages.count - folderCount
-        detail.stringValue = pages.isEmpty
+        detail.stringValue =
+            pages.isEmpty
             ? "Create a board or folder to make a start."
             : "\(boardCount) \(boardCount == 1 ? "board" : "boards") · \(folderCount) \(folderCount == 1 ? "folder" : "folders")"
         for tile in tiles { tile.removeFromSuperview() }
@@ -436,7 +441,8 @@ final class WorkspaceOverview: NSView {
     private func updateSelection() {
         select.isHidden = global || eligiblePageIDs.isEmpty
         select.title = selecting ? "Done" : "Select boards"
-        select.image = selecting ? nil : NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+        select.image =
+            selecting ? nil : NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
         merge.isHidden = global || !selecting
         merge.title = selectedPageIDs.isEmpty ? "Merge Boards" : "Merge \(selectedPageIDs.count) Boards"
         merge.isEnabled = selectedPageIDs.count >= 2
@@ -486,8 +492,11 @@ final class WorkspaceOverview: NSView {
         {
             let range = Set(
                 tiles[min(start, end)...max(start, end)].filter { !$0.isFolder }.map { $0.page.id })
-            if modifiers.contains(.command) { selectedPageIDs.formUnion(range) }
-            else { selectedPageIDs = range }
+            if modifiers.contains(.command) {
+                selectedPageIDs.formUnion(range)
+            } else {
+                selectedPageIDs = range
+            }
         } else {
             if !selectedPageIDs.insert(id).inserted { selectedPageIDs.remove(id) }
             selectionAnchor = id
@@ -500,18 +509,21 @@ final class WorkspaceOverview: NSView {
         super.layout()
         scroll.frame = bounds
         let width = max(1, scroll.contentSize.width)
-        let gap: CGFloat = 18
+        let gap: CGFloat = 20
         let margin: CGFloat = width < 700 ? 24 : 32
         let columns = max(1, Int((width - margin * 2 + gap) / 258))
         let tileWidth = max(160, (width - margin * 2 - CGFloat(columns - 1) * gap) / CGFloat(columns))
-        let tileHeight: CGFloat = 218
+        let tileHeight: CGFloat = 232
         let rowHeight = tileHeight + gap
-        let top: CGFloat = !back.isHidden ? 54 : 28
+        let top: CGFloat = 28
         back.frame = CGRect(x: margin - 5, y: 14, width: 70, height: 26)
         let folderFirst = !global && parentID != nil
         let readyRows = (readyTiles.count + columns - 1) / columns
-        let readyHeight: CGFloat = readyTiles.isEmpty
-            ? (global ? 164 : 108) : 86 + CGFloat(readyRows) * rowHeight
+        let readyHeight: CGFloat =
+            readyTiles.isEmpty
+            ? (global ? 164 : 0) : 86 + CGFloat(readyRows) * rowHeight
+        readyHeading.isHidden = !global && readyTiles.isEmpty
+        readyEmpty.isHidden = !readyTiles.isEmpty || (!global && readyTiles.isEmpty)
         // Keep an inner folder's boards and selection controls above its ready posts.
         let pageTop = folderFirst ? top : top + readyHeight
         heading.frame = CGRect(x: margin, y: pageTop, width: width - margin * 2, height: 29)
@@ -544,9 +556,12 @@ final class WorkspaceOverview: NSView {
                 y: folderTop + CGFloat(index / columns) * 94, width: tileWidth, height: 80)
         }
         let folderRows = (folders.count + columns - 1) / columns
-        let pageBottom = tiles.isEmpty ? tileTop + 180
-            : folders.isEmpty ? tileTop + CGFloat(boardRows) * rowHeight
-            : folderTop + CGFloat(folderRows) * 94
+        let pageBottom =
+            tiles.isEmpty
+            ? tileTop + 180
+            : folders.isEmpty
+                ? tileTop + CGFloat(boardRows) * rowHeight
+                : folderTop + CGFloat(folderRows) * 94
         empty.frame = CGRect(x: margin, y: tileTop + 50, width: width - margin * 2, height: 100)
         let readyTop = folderFirst ? pageBottom + 28 : top
         readyHeading.font = .systemFont(ofSize: global ? 23 : readyTiles.isEmpty ? 16 : 21, weight: .semibold)

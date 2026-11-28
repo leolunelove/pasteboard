@@ -1,5 +1,5 @@
-Select boards for merging directly in the left sidebar: Command-click, Shift-click a range, use the checklist beside Workspaces, or right-click Select for Merge.
-Sidebar and overview selections stay in sync. A compact merge panel shows the selection count; Escape cancels, and Return merges.
-A calmer sidebar gives board names more room, clearer selection checkmarks, quieter counts, and reliable keyboard focus.
-Refined folder overviews use compact folder cards, lighter board previews, clearer typography, and consistent controls. Canvas tools stay on the canvas.
-Merges still create named sections, save a local backup first, and support undo.
+A redesigned workspace pairs a focused Add/Paste/Export toolbar with a clearer sidebar, prominent search, quieter utilities and larger board previews. Refined warm light and slate dark palettes bring the interface together.
+Export any board selection directly, without marking it Ready to Post. Right-click images, notes or groups for PNG, PDF and Copy as PNG.
+Use Export & Share at the top right for the current selection or the whole board. Selected exports trim to the artwork and preserve transparent backgrounds.
+Send a selection straight to your phone with AirDrop, or choose Share for the native macOS share sheet. Pasteboard prepares a temporary PNG without a save dialog and removes it when sharing finishes or is cancelled.
+Export captures the chosen board and selection before the save dialog, so navigation cannot change what gets exported.

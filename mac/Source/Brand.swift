@@ -14,13 +14,13 @@ extension NSColor {
     static let pasteboardInk = adaptive("Ink", light: 0x242629, dark: 0xECEEF3)
     static let pasteboardAccent = adaptive("Accent", light: 0x3456C8, dark: 0x97ADFF)
     static let pasteboardAction = adaptive("Action", light: 0x3456C8, dark: 0x4564D9)
-    static let pasteboardCanvas = adaptive("Canvas", light: 0xF7F7F5, dark: 0x191B20)
+    static let pasteboardCanvas = adaptive("Canvas", light: 0xF5F4F0, dark: 0x1A1C21)
     static let pasteboardMuted = adaptive("Muted", light: 0x656A73, dark: 0xA1A7B3)
-    static let pasteboardChrome = adaptive("Chrome", light: 0xEEEEEC, dark: 0x212329)
+    static let pasteboardChrome = adaptive("Chrome", light: 0xECEBE7, dark: 0x202228)
     static let pasteboardSurface = adaptive("Surface", light: 0xFFFFFF, dark: 0x2A2D35)
-    static let pasteboardBorder = adaptive("Border", light: 0xDCDDD9, dark: 0x3B3F49)
-    static let pasteboardGrid = adaptive("Grid", light: 0xDDDEDB, dark: 0x33363E)
-    static let pasteboardSelection = adaptive("Selection", light: 0xE1E7FB, dark: 0x313D62)
+    static let pasteboardBorder = adaptive("Border", light: 0xDDDDD5, dark: 0x353840)
+    static let pasteboardGrid = adaptive("Grid", light: 0xD8D8D1, dark: 0x30333B)
+    static let pasteboardSelection = adaptive("Selection", light: 0xDEE4F3, dark: 0x303C5C)
     // Artwork remains paper coloured in either appearance, including exports.
     static let pasteboardNoteInk = NSColor(hex: 0x242629)
 }

@@ -17,6 +17,7 @@ func selfTest() throws {
     let directory = URL(fileURLWithPath: "/private/tmp/PasteboardChecks-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     _ = NSApplication.shared
+    try boardSharingTest(directory: directory.appendingPathComponent("board-sharing"))
     try sidebarSelectionTest(directory: directory.appendingPathComponent("sidebar-selection"))
     try nestedSectionsTest(directory: directory.appendingPathComponent("sections"))
     try sectionCanvasTest(directory: directory.appendingPathComponent("section-canvas"))

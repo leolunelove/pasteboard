@@ -11,6 +11,7 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
     var onRequestPage: (() -> Void)?
     var onOpenSocialPost: ((UUID, UUID) -> Void)?
     var onPlayVideo: ((Card) -> Void)?
+    var onOutput: ((BoardOutputAction) -> Void)?
     var onSelection: (() -> Void)?
     var onSidebarHover: ((CGPoint, Set<UUID>) -> UUID?)?
     var onSidebarDrop: ((UUID, Set<UUID>) -> Bool)?
@@ -137,8 +138,10 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
 
     override func layout() {
         super.layout()
+        let mapSize = bounds.width < 800 ? CGSize(width: 180, height: 132) : CGSize(width: 200, height: 148)
         minimap.frame = CGRect(
-            x: max(12, bounds.width - 224), y: max(12, bounds.height - 174), width: 208, height: 158)
+            x: max(12, bounds.width - mapSize.width - 16),
+            y: max(12, bounds.height - mapSize.height - 16), width: mapSize.width, height: mapSize.height)
         importIndicator.frame = CGRect(
             x: max(12, bounds.midX - 100), y: 18, width: max(0, min(200, bounds.width - 24)), height: 38)
         sectionPicker.frame = CGRect(x: 14, y: 10, width: 138, height: 32)
@@ -1088,6 +1091,9 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
         onSelection?()
     }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(outputArtwork(_:)) {
+            return !selection.isEmpty && !hasPendingImports && !isCropping && !hasPointerInteraction
+        }
         if menuItem.action == #selector(fitSelection(_:)) {
             return !selection.isEmpty && !hasPointerInteraction && !isCropping
         }
@@ -1665,6 +1671,16 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
             return menu
         }
         if !selection.isEmpty {
+            for (title, action) in [
+                ("Export PNG…", BoardOutputAction.png), ("Export PDF…", .pdf),
+                ("Copy as PNG", .copyPNG), ("AirDrop…", .airDrop), ("Share…", .share),
+            ] {
+                let item = menu.addItem(
+                    withTitle: title, action: #selector(outputArtwork(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = action.rawValue
+            }
+            menu.addItem(.separator())
             if selectedVideo != nil {
                 let play = menu.addItem(
                     withTitle: "Play Video…", action: #selector(playVideo(_:)), keyEquivalent: "")
@@ -1779,6 +1795,12 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
             swatch.target = self
         }
         return menu
+    }
+    @objc func outputArtwork(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String, let action = BoardOutputAction(rawValue: value)
+        else { return }
+        finishEditing()
+        onOutput?(action)
     }
     var swatchCandidate: Card? {
         let cards = store.board.cards.filter { selection.contains($0.id) && $0.hex != nil }
