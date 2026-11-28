@@ -22,6 +22,7 @@ extension NSColor {
     static let pasteboardGrid = adaptive("Grid", light: 0xD8D8D1, dark: 0x30333B)
     static let pasteboardSelection = adaptive("Selection", light: 0xDEE4F3, dark: 0x303C5C)
     // Artwork remains paper coloured in either appearance, including exports.
+    static let pasteboardReady = adaptive("Ready", light: 0x24774E, dark: 0x8AD2B2)
     static let pasteboardNoteInk = NSColor(hex: 0x242629)
 }
 
@@ -184,22 +185,27 @@ class PasteboardHoverButton: NSButton {
 
 final class PasteboardToolbarButton: PasteboardHoverButton {
     var primary = false
+    var quiet = false
+    var toggled = false { didSet { needsDisplay = true } }
+    var chevron = false
     override func draw(_ dirtyRect: NSRect) {
         let pressed = cell?.isHighlighted == true
-        let foreground: NSColor = primary ? .white : .pasteboardInk
+        let foreground: NSColor = primary ? .white : toggled ? .pasteboardAccent : .pasteboardInk
         let panel = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
         let fill: NSColor
         if primary {
             let opacity: CGFloat = pressed ? 0.8 : (hovering ? 0.9 : 1)
             fill = NSColor.pasteboardAction.withAlphaComponent(opacity)
+        } else if toggled {
+            fill = effectiveAppearance.isPasteboardDark ? .pasteboardSelection : .pasteboardSurface
         } else if pressed || (hovering && isEnabled) {
             fill = .pasteboardSelection
         } else {
-            fill = NSColor.pasteboardSurface.withAlphaComponent(isEnabled ? 1 : 0.4)
+            fill = quiet ? .clear : NSColor.pasteboardSurface.withAlphaComponent(isEnabled ? 1 : 0.4)
         }
         fill.setFill()
         panel.fill()
-        if !primary {
+        if !primary && !quiet {
             NSColor.pasteboardBorder.setStroke()
             panel.lineWidth = 1
             panel.stroke()
@@ -211,7 +217,7 @@ final class PasteboardToolbarButton: PasteboardHoverButton {
         let text = title.size(withAttributes: attrs)
         let iconWidth: CGFloat = image == nil ? 0 : 15
         let gap: CGFloat = image == nil ? 0 : 6
-        let left = (bounds.width - text.width - iconWidth - gap) / 2
+        let left = (bounds.width - text.width - iconWidth - gap - (chevron ? 15 : 0)) / 2
         if let image {
             let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium).applying(
                 .init(paletteColors: [foreground.withAlphaComponent(isEnabled ? 1 : 0.4)]))
@@ -220,11 +226,97 @@ final class PasteboardToolbarButton: PasteboardHoverButton {
         }
         title.draw(
             at: CGPoint(x: left + iconWidth + gap, y: bounds.midY - text.height / 2), withAttributes: attrs)
+        if chevron {
+            let style = NSImage.SymbolConfiguration(pointSize: 8, weight: .medium)
+                .applying(.init(paletteColors: [NSColor.pasteboardMuted]))
+            NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
+                .withSymbolConfiguration(style)?.draw(
+                    in: CGRect(x: bounds.width - 16, y: bounds.midY - 3, width: 8, height: 6))
+        }
         if window?.firstResponder === self {
             NSColor.pasteboardAccent.withAlphaComponent(0.5).setStroke()
             let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 5, yRadius: 5)
             focus.lineWidth = 2
             focus.stroke()
         }
+    }
+}
+
+/// A shared surface for floating navigation and compact appearance controls.
+final class PasteboardControlBar: NSView {
+    var floating = true
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.07
+        layer?.shadowRadius = 9
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        let panel = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+        NSColor.pasteboardSurface.setFill()
+        panel.fill()
+        NSColor.pasteboardBorder.withAlphaComponent(0.8).setStroke()
+        panel.stroke()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+final class PasteboardAppearanceSelector: NSView {
+    var selected = PasteboardAppearance.current { didSet { updateButtons() } }
+    var onChange: ((PasteboardAppearance) -> Void)?
+    private var buttons: [PasteboardToolbarButton] = []
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for (mode, symbol) in [
+            (PasteboardAppearance.system, "circle.lefthalf.filled"), (.light, "sun.max"), (.dark, "moon"),
+        ] {
+            let button = PasteboardToolbarButton(title: "", target: self, action: #selector(choose(_:)))
+            button.identifier = .init(mode.rawValue)
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: mode.title)
+            button.quiet = true
+            button.isBordered = false
+            button.toolTip = mode == .system ? "Follow your Mac's appearance" : mode.title + " appearance"
+            button.setAccessibilityLabel(mode.title + " appearance")
+            addSubview(button)
+            buttons.append(button)
+        }
+        updateButtons()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private func updateButtons() {
+        for button in buttons {
+            button.toggled = button.identifier?.rawValue == selected.rawValue
+            button.setAccessibilityValue(button.toggled ? "Selected" : "")
+        }
+        needsDisplay = true
+    }
+    override func layout() {
+        super.layout()
+        let width = (bounds.width - 6) / 3
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(
+                x: 3 + CGFloat(index) * width, y: 3, width: width, height: bounds.height - 6)
+        }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.pasteboardBorder.withAlphaComponent(0.45).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+    @objc private func choose(_ sender: NSButton) {
+        guard let value = sender.identifier?.rawValue, let mode = PasteboardAppearance(rawValue: value) else {
+            return
+        }
+        selected = mode
+        onChange?(mode)
     }
 }

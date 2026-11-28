@@ -18,6 +18,33 @@ final class Surface: NSView {
 
 final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
+final class SidebarRow: NSView {
+    var actions: [NSView] = []
+    private var hoverArea: NSTrackingArea?
+    private var hovering = false
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+        updateActions()
+    }
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        updateActions()
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        updateActions()
+    }
+    func updateActions() {
+        let focused = subviews.contains { $0 === window?.firstResponder }
+        for action in actions { action.isHidden = !hovering && !focused }
+    }
+}
+
 final class BoardButton: PasteboardHoverButton {
     var active = false { didSet { needsDisplay = true } }
     var isPage = false
@@ -26,6 +53,16 @@ final class BoardButton: PasteboardHoverButton {
     var activate: ((NSEvent.ModifierFlags) -> Void)?
     var selectionKeyAction: ((NSEvent) -> Bool)?
     override var acceptsFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool {
+        let result = super.becomeFirstResponder()
+        (superview as? SidebarRow)?.updateActions()
+        return result
+    }
+    override func resignFirstResponder() -> Bool {
+        let result = super.resignFirstResponder()
+        DispatchQueue.main.async { [weak self] in (self?.superview as? SidebarRow)?.updateActions() }
+        return result
+    }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self, selectionKeyAction?(event) == true { return true }
         return super.performKeyEquivalent(with: event)
@@ -37,6 +74,7 @@ final class BoardButton: PasteboardHoverButton {
     var symbolName = "square.grid.2x2"
     var emphasized = false
     var badge: String?
+    var badgeAlwaysVisible = false
     var rename: (() -> Void)?
     var dropTarget = false { didSet { needsDisplay = true } }
     override func mouseDown(with event: NSEvent) {
@@ -89,7 +127,9 @@ final class BoardButton: PasteboardHoverButton {
         }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let badgeWidth: CGFloat = badge == nil || showsMergeSelection ? 0 : 24
+        let showBadge =
+            badge != nil && !showsMergeSelection && (badgeAlwaysVisible || active || hovering || emphasized)
+        let badgeWidth: CGFloat = showBadge ? 24 : 0
         title.draw(
             in: CGRect(x: 32, y: bounds.midY - 8, width: max(1, bounds.width - 40 - badgeWidth), height: 20),
             withAttributes: [
@@ -99,7 +139,7 @@ final class BoardButton: PasteboardHoverButton {
                     ? NSColor.pasteboardInk : NSColor.pasteboardInk.withAlphaComponent(0.78),
                 .paragraphStyle: paragraph,
             ])
-        if let badge, !showsMergeSelection {
+        if let badge, showBadge {
             let area = CGRect(x: bounds.maxX - 28, y: bounds.midY - 9, width: 22, height: 18)
             (active
                 ? NSColor.pasteboardAccent.withAlphaComponent(0.10)
@@ -134,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let readyButton = BoardButton(title: "Ready to post", target: nil, action: nil)
     private let backButton = NSButton()
     private var boardControls: [NSView] = []
-    private let outputButton = NSButton()
+    private let outputButton = PasteboardToolbarButton(title: "Export & Share", target: nil, action: nil)
     private var shareSession: BoardShareSession?
     private var preparingShare = false
     private var headerControls: [NSView] = []
@@ -144,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let sidebarMergePanel = SidebarMergePanel()
     private let sidebarSelectButton = NSButton()
     private var sidebarMergeHeight: NSLayoutConstraint?
-    private let appearancePicker = NSPopUpButton()
+    private let appearancePicker = PasteboardAppearanceSelector()
     var itemLabel = NSTextField(labelWithString: "")
     private var sidebarSignature = ""
     private var revealedSidebarBoard: UUID?
@@ -414,12 +454,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let search = BoardButton(title: "Search boards", target: self, action: #selector(showSearch(_:)))
         search.symbolName = "magnifyingglass"
         search.badge = "⌘F"
+        search.badgeAlwaysVisible = true
         search.isBordered = false
         search.toolTip = "Find boards, notes and images (⌘F)"
         readyButton.target = self
         readyButton.action = #selector(showAllReady(_:))
         readyButton.isBordered = false
         readyButton.symbolName = "checkmark.circle"
+        readyButton.badgeAlwaysVisible = true
         readyButton.toolTip = "Ready images and frames from every workspace"
         let section = label("Workspaces", size: 11, weight: .semibold, color: .pasteboardMuted)
         let plus = NSButton(
@@ -456,12 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rows.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(rows)
         let appearanceLabel = label("Appearance", size: 10.5, color: .pasteboardMuted)
-        appearancePicker.addItems(withTitles: PasteboardAppearance.allCases.map(\.title))
-        appearancePicker.selectItem(at: PasteboardAppearance.allCases.firstIndex(of: .current) ?? 0)
-        appearancePicker.target = self
-        appearancePicker.action = #selector(changeAppearance(_:))
-        appearancePicker.font = .systemFont(ofSize: 11)
-        appearancePicker.controlSize = .small
+        appearancePicker.onChange = { [weak self] mode in self?.changeAppearance(mode) }
         appearancePicker.setAccessibilityLabel("Appearance")
         let backups = NSButton(title: "Backups", target: self, action: #selector(showBackups(_:)))
         let updates = NSButton(title: "Updates", target: self, action: #selector(showUpdates(_:)))
@@ -535,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             appearanceLabel.centerYAnchor.constraint(equalTo: appearancePicker.centerYAnchor),
             appearancePicker.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
             appearancePicker.widthAnchor.constraint(equalToConstant: 111),
+            appearancePicker.heightAnchor.constraint(equalToConstant: 30),
             appearancePicker.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -19),
         ])
     }
@@ -560,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             "Paste", symbol: "doc.on.clipboard", action: #selector(pasteToBoard(_:)), primary: true)
         paste.toolTip = "Paste images, text, SVG or video (⌘V)"
         outputButton.title = "Export & Share"
+        outputButton.quiet = true
         outputButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
         outputButton.imagePosition = .imageLeading
         outputButton.isBordered = false
@@ -764,7 +803,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
     private func addSidebarRow(_ board: Board, depth: Int) {
-        let row = NSView()
+        let row = SidebarRow()
         row.translatesAutoresizingMaskIntoConstraints = false
         let children = store.workspace.pages(in: board.id)
         let container = board.parentID == nil || board.isFolder == true || !children.isEmpty
@@ -843,6 +882,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add.contentTintColor = .pasteboardMuted
             add.image = add.image?.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
             add.toolTip = "New board in " + board.name
+            row.actions = [add]
+            row.updateActions()
             for control in [disclosure, add] {
                 control.translatesAutoresizingMaskIntoConstraints = false
                 row.addSubview(control)
@@ -950,13 +991,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let item = sender as? NSMenuItem, let value = item.representedObject as? String {
             mode = PasteboardAppearance(rawValue: value)
         } else {
-            mode =
-                PasteboardAppearance.allCases.indices.contains(appearancePicker.indexOfSelectedItem)
-                ? PasteboardAppearance.allCases[appearancePicker.indexOfSelectedItem] : nil
+            mode = sender as? PasteboardAppearance
         }
         guard let mode else { return }
         mode.select()
-        appearancePicker.selectItem(at: PasteboardAppearance.allCases.firstIndex(of: mode) ?? 0)
+        appearancePicker.selected = mode
         window.backgroundColor = .pasteboardCanvas
         window.contentView?.needsDisplay = true
         canvas.needsDisplay = true

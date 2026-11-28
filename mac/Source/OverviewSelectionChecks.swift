@@ -95,7 +95,7 @@ func overviewSelectionTest(directory: URL) throws {
     render()
     let folderTiles = buttons(in: view).compactMap { $0 as? PagePreviewButton }
     let firstTile = folderTiles.first { $0.page.id == first.id }!
-    let readyTile = folderTiles.first { $0.page.name == "Image" }!
+    let readyTile = folderTiles.first { $0.compactPost }!
     try check(firstTile.frame.maxY <= view.bounds.height)
     let folderTile = folderTiles.first { $0.page.id == nested.id }!
     try check(folderTile.frame.height == 80 && folderTile.frame.minY > firstTile.frame.maxY)
@@ -105,7 +105,7 @@ func overviewSelectionTest(directory: URL) throws {
     view.layoutSubtreeIfNeeded()
     let rootTiles = buttons(in: view).compactMap { $0 as? PagePreviewButton }
     try check(
-        rootTiles.first { $0.page.name == "Image" }!.frame.maxY
+        rootTiles.first { $0.compactPost }!.frame.maxY
             < rootTiles.first { $0.page.id == folder.id }!.frame.minY)
     view.show(pages: [], store: store, globally: true)
     try check(!view.selecting && view.selectedPageIDs.isEmpty)

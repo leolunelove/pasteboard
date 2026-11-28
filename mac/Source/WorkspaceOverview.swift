@@ -12,6 +12,7 @@ final class PagePreviewButton: NSButton {
     var subtitle: String?
     var page: Board
     unowned let store: BoardStore
+    var compactPost = false
     var isFolder = false
     var childCount = 0
     var selectedForMerge = false { didSet { needsDisplay = true } }
@@ -88,6 +89,11 @@ final class PagePreviewButton: NSButton {
                 : NSColor.pasteboardBorder.withAlphaComponent(0.75)).setStroke()
         shape.lineWidth = selectedForMerge ? 2 : 1
         shape.stroke()
+        if compactPost {
+            drawCompactPost()
+            drawKeyboardFocus()
+            return
+        }
         if isFolder, bounds.height < 150 {
             drawCompactFolder()
             drawKeyboardFocus()
@@ -111,41 +117,8 @@ final class PagePreviewButton: NSButton {
             (text as NSString).draw(
                 at: CGPoint(x: preview.midX - size.width / 2, y: preview.midY + 25),
                 withAttributes: attributes)
-        } else if let first = page.cards.first {
-            let box = page.cards.dropFirst().reduce(first.rect) { $0.union($1.rect) }
-            let scale = min(
-                (preview.width - 16) / max(1, box.width), (preview.height - 16) / max(1, box.height))
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(roundedRect: preview, xRadius: 8, yRadius: 8).addClip()
-            for card in page.cards.prefix(150) {
-                let rect = CGRect(
-                    x: preview.midX + (card.x - box.midX) * scale,
-                    y: preview.midY + (card.y - box.midY) * scale, width: card.width * scale,
-                    height: card.height * scale)
-                if let asset = card.asset,
-                    let image = store.preview(asset, pixelSize: 512, crop: card.imageCrop)
-                {
-                    NSImage(cgImage: image, size: .zero).draw(
-                        in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
-                        hints: nil)
-                } else {
-                    let colour =
-                        card.hex.flatMap(SwatchColor.init).flatMap { NSColor(cgColor: $0.color) }
-                        ?? (card.text == nil
-                            ? .pasteboardBorder : NSColor.pasteboardAccent.withAlphaComponent(0.12))
-                    colour.setFill()
-                    NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-                    if let text = card.text, rect.width > 25, rect.height > 15 {
-                        (String(text.prefix(90)) as NSString).draw(
-                            in: rect.insetBy(dx: 4, dy: 4),
-                            withAttributes: [
-                                .font: NSFont.systemFont(ofSize: max(5, min(11, 18 * scale))),
-                                .foregroundColor: NSColor.pasteboardInk,
-                            ])
-                    }
-                }
-            }
-            NSGraphicsContext.restoreGraphicsState()
+        } else if !page.cards.isEmpty {
+            drawPageArtwork(in: preview)
         } else {
             let config = NSImage.SymbolConfiguration(pointSize: 26, weight: .light).applying(
                 .init(paletteColors: [NSColor.pasteboardMuted.withAlphaComponent(0.6)]))
@@ -185,6 +158,81 @@ final class PagePreviewButton: NSButton {
             }
         }
         drawKeyboardFocus()
+    }
+    private func drawPageArtwork(in preview: CGRect) {
+        guard let first = page.cards.first else { return }
+        let box = page.cards.dropFirst().reduce(first.rect) { $0.union($1.rect) }
+        let scale = min(
+            (preview.width - 16) / max(1, box.width), (preview.height - 16) / max(1, box.height))
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: preview, xRadius: 8, yRadius: 8).addClip()
+        for card in page.cards.prefix(150) {
+            let rect = CGRect(
+                x: preview.midX + (card.x - box.midX) * scale,
+                y: preview.midY + (card.y - box.midY) * scale, width: card.width * scale,
+                height: card.height * scale)
+            if let asset = card.asset,
+                let image = store.preview(asset, pixelSize: 512, crop: card.imageCrop)
+            {
+                NSImage(cgImage: image, size: .zero).draw(
+                    in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                    hints: nil)
+            } else {
+                let colour =
+                    card.hex.flatMap(SwatchColor.init).flatMap { NSColor(cgColor: $0.color) }
+                    ?? (card.text == nil
+                        ? .pasteboardBorder
+                        : [
+                            NSColor.white, NSColor(hex: 0xFCF0C9),
+                            NSColor(hex: 0xDFEBDD), NSColor(hex: 0xF4DFD7),
+                        ][max(0, min(3, card.tone))])
+                colour.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
+                if let text = card.text, rect.width > 25, rect.height > 15 {
+                    (String(text.prefix(90)) as NSString).draw(
+                        in: rect.insetBy(dx: 4, dy: 4),
+                        withAttributes: [
+                            .font: NSFont.systemFont(ofSize: max(5, min(11, 18 * scale))),
+                            .foregroundColor: NSColor.pasteboardNoteInk,
+                        ])
+                }
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    private func drawCompactPost() {
+        let preview = CGRect(x: 12, y: 12, width: 72, height: 64)
+        NSColor.pasteboardCanvas.setFill()
+        NSBezierPath(roundedRect: preview, xRadius: 6, yRadius: 6).fill()
+        drawPageArtwork(in: preview)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let width = max(1, bounds.width - 120)
+        ("READY" as NSString).draw(
+            in: CGRect(x: 96, y: 14, width: width, height: 13),
+            withAttributes: [
+                .font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
+                .foregroundColor: NSColor.pasteboardReady,
+                .kern: 0.7, .paragraphStyle: paragraph,
+            ])
+        (page.name as NSString).draw(
+            in: CGRect(x: 96, y: 31, width: width, height: 20),
+            withAttributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: NSColor.pasteboardInk,
+                .paragraphStyle: paragraph,
+            ])
+        ((subtitle ?? "Image") as NSString).draw(
+            in: CGRect(x: 96, y: 54, width: width, height: 16),
+            withAttributes: [
+                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.pasteboardMuted,
+                .paragraphStyle: paragraph,
+            ])
+        let style = NSImage.SymbolConfiguration(pointSize: 9, weight: .medium)
+            .applying(.init(paletteColors: [NSColor.pasteboardMuted.withAlphaComponent(0.6)]))
+        NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(
+            style)?
+            .draw(in: CGRect(x: bounds.width - 19, y: bounds.midY - 5, width: 6, height: 10))
     }
     private func drawKeyboardFocus() {
         if window?.firstResponder === self {
@@ -303,6 +351,8 @@ final class WorkspaceOverview: NSView {
         create.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         createFolder.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
         select.image = NSImage(systemSymbolName: "checkmark.circle", accessibilityDescription: nil)
+        createFolder.quiet = true
+        select.quiet = true
         merge.primary = true
         create.setAccessibilityLabel("Create a board in this folder")
         createFolder.setAccessibilityLabel("Create a folder")
@@ -370,10 +420,11 @@ final class WorkspaceOverview: NSView {
         for tile in readyTiles { tile.removeFromSuperview() }
         readyTiles = []
         for (index, post) in posts.enumerated() {
-            let preview = Board(name: post.title, cards: post.cards)
+            let preview = Board(name: globally ? post.title : post.pageName, cards: post.cards)
             let tile = PagePreviewButton(
                 page: preview, store: store, target: self, action: #selector(openReady(_:)))
             tile.tag = index
+            tile.compactPost = !globally
             tile.subtitle =
                 post.isComplete
                 ? (globally
@@ -381,6 +432,7 @@ final class WorkspaceOverview: NSView {
                         store.workspace.path(for: $0)
                     } ?? post.pageName) : post.pageName) + " · " + post.draft.platform.title
                 : "Frame needs review"
+            if !globally && post.isComplete { tile.subtitle = post.title + " · " + post.draft.platform.title }
             tile.setAccessibilityLabel("Preview ready post, \(post.pageName), \(post.title)")
             tile.toolTip =
                 (store.workspace.boards.first { $0.id == post.boardID }.map { store.workspace.path(for: $0) }
@@ -519,9 +571,11 @@ final class WorkspaceOverview: NSView {
         back.frame = CGRect(x: margin - 5, y: 14, width: 70, height: 26)
         let folderFirst = !global && parentID != nil
         let readyRows = (readyTiles.count + columns - 1) / columns
+        let readyTileHeight: CGFloat = global ? tileHeight : 88
+        let readyRowHeight = readyTileHeight + (global ? gap : 12)
         let readyHeight: CGFloat =
             readyTiles.isEmpty
-            ? (global ? 164 : 0) : 86 + CGFloat(readyRows) * rowHeight
+            ? (global ? 164 : 0) : 76 + CGFloat(readyRows) * readyRowHeight
         readyHeading.isHidden = !global && readyTiles.isEmpty
         readyEmpty.isHidden = !readyTiles.isEmpty || (!global && readyTiles.isEmpty)
         // Keep an inner folder's boards and selection controls above its ready posts.
@@ -564,7 +618,7 @@ final class WorkspaceOverview: NSView {
                 : folderTop + CGFloat(folderRows) * 94
         empty.frame = CGRect(x: margin, y: tileTop + 50, width: width - margin * 2, height: 100)
         let readyTop = folderFirst ? pageBottom + 28 : top
-        readyHeading.font = .systemFont(ofSize: global ? 23 : readyTiles.isEmpty ? 16 : 21, weight: .semibold)
+        readyHeading.font = .systemFont(ofSize: global ? 23 : 15, weight: .semibold)
         readyHeading.frame = CGRect(x: margin, y: readyTop, width: width - margin * 2, height: 29)
         readyDetail.isHidden = !global && readyTiles.isEmpty
         readyDetail.frame = CGRect(x: margin, y: readyTop + 33, width: width - margin * 2, height: 20)
@@ -574,7 +628,8 @@ final class WorkspaceOverview: NSView {
         for (index, tile) in readyTiles.enumerated() {
             tile.frame = CGRect(
                 x: margin + CGFloat(index % columns) * (tileWidth + gap),
-                y: readyTop + 72 + CGFloat(index / columns) * rowHeight, width: tileWidth, height: tileHeight)
+                y: readyTop + 64 + CGFloat(index / columns) * readyRowHeight, width: tileWidth,
+                height: readyTileHeight)
         }
         let contentBottom = global || folderFirst ? readyTop + readyHeight : pageBottom + 28
         document.frame = CGRect(x: 0, y: 0, width: width, height: max(bounds.height, contentBottom))

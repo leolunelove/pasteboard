@@ -51,7 +51,7 @@ final class CanvasScene {
             lock.masksToBounds = true
             layer.addSublayer(lock)
             ready.alignmentMode = .center
-            ready.backgroundColor = NSColor(hex: 0x24774E).cgColor
+            ready.backgroundColor = NSColor.pasteboardSurface.cgColor
             ready.cornerRadius = 4
             ready.masksToBounds = true
             ready.isHidden = true
@@ -472,7 +472,7 @@ final class CanvasScene {
             label.string = NSAttributedString(
                 string: section.name + "  ↗",
                 attributes: [
-                    .font: NSFont.systemFont(ofSize: 12 / zoom, weight: .semibold),
+                    .font: NSFont.systemFont(ofSize: 11 / zoom, weight: .medium),
                     .foregroundColor: NSColor.pasteboardMuted.usingColorSpace(.sRGB)!,
                 ])
         }
@@ -557,13 +557,17 @@ final class CanvasScene {
     }
     private func updateReady(_ art: Artwork, zoom: CGFloat, backingScale: CGFloat) {
         art.ready.frame = CGRect(
-            x: (art.lock.isHidden ? 5 : 34) / zoom, y: 5 / zoom, width: 66 / zoom, height: 20 / zoom)
-        art.ready.cornerRadius = 4 / zoom
+            x: (art.lock.isHidden ? 5 : 34) / zoom, y: 5 / zoom, width: 53 / zoom, height: 18 / zoom)
+        art.ready.cornerRadius = 6 / zoom
+        art.ready.backgroundColor = NSColor.pasteboardSurface.withAlphaComponent(0.95).cgColor
+        art.ready.borderColor = NSColor.pasteboardBorder.cgColor
+        art.ready.borderWidth = 0.5 / zoom
         art.ready.contentsScale = backingScale * zoom
         art.ready.string = NSAttributedString(
-            string: "✓ Ready",
+            string: "● Ready",
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11 / zoom, weight: .medium), .foregroundColor: NSColor.white,
+                .font: NSFont.systemFont(ofSize: 9.5 / zoom, weight: .medium),
+                .foregroundColor: NSColor.pasteboardReady,
             ])
     }
     private func updateLock(_ art: Artwork, zoom: CGFloat, backingScale: CGFloat) {

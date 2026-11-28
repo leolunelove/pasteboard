@@ -103,7 +103,7 @@ func sectionCanvasTest(directory: URL) throws {
     let offset = canvas.offset
     RunLoop.current.run(until: Date().addingTimeInterval(0.22))
     try check(canvas.offset == offset && canvas.minimap.isHidden)
-    try check(canvas.subviews.compactMap { $0 as? NSPopUpButton }.allSatisfy(\.isHidden))
+    try check(canvas.subviews.compactMap { $0 as? PasteboardControlBar }.allSatisfy(\.isHidden))
     store.board.sections = [c]
     canvas.refresh()
     try check(!canvas.minimap.isHidden)

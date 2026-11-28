@@ -40,8 +40,10 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
     private let scene = CanvasScene()
     private let grid = BoardGrid()
     private(set) lazy var minimap = BoardMinimap(canvas: self)
-    private let sectionPicker = NSPopUpButton(frame: .zero, pullsDown: true)
-    private let sectionOverview = NSButton(title: "Overview", target: nil, action: nil)
+    private let sectionPicker = PasteboardToolbarButton(title: "Sections", target: nil, action: nil)
+    private let sectionBar = PasteboardControlBar()
+    private let sectionMenu = NSMenu(title: "Sections")
+    private let sectionOverview = PasteboardToolbarButton(title: "Overview", target: nil, action: nil)
     private var sectionMenuSnapshot: [BoardSection] = []
     var minimapEnabled = true { didSet { updateMinimap() } }
     private var tracking: NSTrackingArea?
@@ -110,21 +112,28 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
         )
         addSubview(minimap)
         addSubview(importIndicator)
-        sectionPicker.bezelStyle = .rounded
-        sectionPicker.font = .systemFont(ofSize: 12, weight: .medium)
+        sectionPicker.target = self
+        sectionPicker.action = #selector(showSectionMenu(_:))
+        sectionPicker.quiet = true
+        sectionPicker.chevron = true
+        sectionPicker.isBordered = false
+        sectionPicker.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
+        sectionPicker.font = .systemFont(ofSize: 11, weight: .medium)
         sectionPicker.toolTip = "Jump to a named section · Option-Tab cycles sections"
         sectionPicker.setAccessibilityLabel("Jump to section")
-        sectionOverview.bezelStyle = .rounded
-        sectionOverview.font = .systemFont(ofSize: 12, weight: .medium)
+        sectionOverview.quiet = true
+        sectionOverview.isBordered = false
+        sectionOverview.image = NSImage(
+            systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+        sectionOverview.font = .systemFont(ofSize: 11, weight: .medium)
         sectionOverview.target = self
         sectionOverview.action = #selector(fitAll(_:))
         sectionOverview.toolTip = "See every section (⌘0)"
         sectionOverview.setAccessibilityLabel("Show all sections")
-        for control in [sectionPicker, sectionOverview] {
-            control.wantsLayer = true
-            control.layer?.zPosition = 10_000_000
-            addSubview(control)
-        }
+        sectionBar.layer?.zPosition = 10_000_000
+        addSubview(sectionBar)
+        sectionBar.addSubview(sectionPicker)
+        sectionBar.addSubview(sectionOverview)
         updateSectionNavigation()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -144,8 +153,9 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
             y: max(12, bounds.height - mapSize.height - 16), width: mapSize.width, height: mapSize.height)
         importIndicator.frame = CGRect(
             x: max(12, bounds.midX - 100), y: 18, width: max(0, min(200, bounds.width - 24)), height: 38)
-        sectionPicker.frame = CGRect(x: 14, y: 10, width: 138, height: 32)
-        sectionOverview.frame = CGRect(x: 154, y: 10, width: 86, height: 32)
+        sectionBar.frame = CGRect(x: 18, y: 10, width: 228, height: 32)
+        sectionPicker.frame = CGRect(x: 3, y: 3, width: 126, height: 26)
+        sectionOverview.frame = CGRect(x: 132, y: 3, width: 93, height: 26)
         updateSectionNavigation()
         updateMinimap()
     }
@@ -200,21 +210,27 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
     private func updateSectionNavigation() {
         let sections = store.board.sections ?? []
         let hidden = sections.isEmpty || isCropping || editor != nil || bounds.width < 300
+        sectionBar.isHidden = hidden
         sectionPicker.isHidden = hidden
         sectionOverview.isHidden = hidden
         sectionPicker.isEnabled = !hasPointerInteraction
         sectionOverview.isEnabled = !hasPointerInteraction
         guard sectionMenuSnapshot != sections else { return }
         sectionMenuSnapshot = sections
-        sectionPicker.removeAllItems()
-        sectionPicker.addItem(withTitle: "Sections · \(sections.count)")
+        sectionMenu.removeAllItems()
+        sectionPicker.title = "Sections · \(sections.count)"
         for section in sections {
             let item = NSMenuItem(
                 title: section.name, action: #selector(jumpToSection(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = section.id.uuidString
-            sectionPicker.menu?.addItem(item)
+            sectionMenu.addItem(item)
         }
+    }
+
+    @objc private func showSectionMenu(_ sender: NSButton) {
+        finishEditing()
+        sectionMenu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY + 6), in: sender)
     }
 
     // The title remains a readable screen-sized target at every board zoom.
@@ -382,21 +398,56 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
 
     private func drawWelcome() {
         let center = CGPoint(x: bounds.midX, y: bounds.midY - 35)
-        if let context = NSGraphicsContext.current?.cgContext {
-            PasteboardArtwork.draw(
-                in: context, rect: CGRect(x: center.x - 48, y: center.y - 112, width: 96, height: 96))
+        func paper(_ rect: CGRect, colour: NSColor, angle: CGFloat, symbol: String?) {
+            NSGraphicsContext.saveGraphicsState()
+            let transform = NSAffineTransform()
+            transform.translateX(by: rect.midX, yBy: rect.midY)
+            transform.rotate(byDegrees: angle)
+            transform.translateX(by: -rect.midX, yBy: -rect.midY)
+            transform.concat()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.07)
+            shadow.shadowBlurRadius = 12
+            shadow.shadowOffset = CGSize(width: 0, height: 3)
+            shadow.set()
+            colour.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+            NSShadow().set()
+            if let symbol {
+                let style = NSImage.SymbolConfiguration(pointSize: 25, weight: .light)
+                    .applying(.init(paletteColors: [NSColor.pasteboardAccent.withAlphaComponent(0.7)]))
+                NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(
+                    style)?
+                    .draw(in: CGRect(x: rect.midX - 18, y: rect.midY - 16, width: 36, height: 32))
+            } else {
+                NSColor(hex: 0xA8945F).withAlphaComponent(0.35).setFill()
+                for (index, width) in [58.0, 66.0, 42.0].enumerated() {
+                    NSBezierPath(
+                        roundedRect: CGRect(
+                            x: rect.minX + 16, y: rect.minY + 23 + CGFloat(index) * 12,
+                            width: width, height: 3), xRadius: 1.5, yRadius: 1.5
+                    ).fill()
+                }
+            }
+            NSGraphicsContext.restoreGraphicsState()
         }
+        paper(
+            CGRect(x: center.x - 82, y: center.y - 114, width: 92, height: 86),
+            colour: .pasteboardSurface, angle: -9, symbol: "photo")
+        paper(
+            CGRect(x: center.x - 1, y: center.y - 98, width: 103, height: 80),
+            colour: NSColor(hex: 0xF7E9BC), angle: 8, symbol: nil)
         centered(
-            "A place to lay your ideas out.", y: center.y + 5,
+            "Start with a paste.", y: center.y + 5,
             font: .systemFont(ofSize: 26, weight: .semibold), color: .pasteboardInk)
         centered(
-            "Images, notes, colours. Bring them together.", y: center.y + 47, font: .systemFont(ofSize: 14),
+            "Images, notes and colour. One open board.", y: center.y + 47, font: .systemFont(ofSize: 14),
             color: .pasteboardMuted)
         let pill = CGRect(x: center.x - 113, y: center.y + 91, width: 226, height: 42)
-        NSColor.pasteboardAccent.setFill()
+        NSColor.pasteboardAction.setFill()
         NSBezierPath(roundedRect: pill, xRadius: 9, yRadius: 9).fill()
         centered(
-            "Paste something    ⌘V", y: center.y + 103, font: .systemFont(ofSize: 13, weight: .medium),
+            "Paste from clipboard    ⌘V", y: center.y + 103, font: .systemFont(ofSize: 13, weight: .medium),
             color: .white)
         centered(
             "or drop files here · double-click to add a note", y: center.y + 155,

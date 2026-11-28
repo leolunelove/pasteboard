@@ -1,5 +1,4 @@
-A redesigned workspace pairs a focused Add/Paste/Export toolbar with a clearer sidebar, prominent search, quieter utilities and larger board previews. Refined warm light and slate dark palettes bring the interface together.
-Export any board selection directly, without marking it Ready to Post. Right-click images, notes or groups for PNG, PDF and Copy as PNG.
-Use Export & Share at the top right for the current selection or the whole board. Selected exports trim to the artwork and preserve transparent backgrounds.
-Send a selection straight to your phone with AirDrop, or choose Share for the native macOS share sheet. Pasteboard prepares a temporary PNG without a save dialog and removes it when sharing finishes or is cancelled.
-Export captures the chosen board and selection before the save dialog, so navigation cannot change what gets exported.
+A consistent studio interface replaces the remaining heavy section controls with a compact floating navigation bar, quieter buttons and smaller Ready badges.
+Workspace overviews show Ready posts as compact image cards, leaving more room for boards and folders. The global Ready view keeps full previews.
+A new appearance control switches between System, Light and Dark with clear selected states. Sidebar counts and add controls reveal on hover or keyboard focus.
+An illustrated empty board gives pasting a clearer starting point, while selected items, folders and controls keep consistent spacing and focus feedback.
