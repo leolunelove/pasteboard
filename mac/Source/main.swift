@@ -22,6 +22,7 @@ func selfTest() throws {
     defer { try? FileManager.default.removeItem(at: interactionDirectory) }
     try nestedSectionsTest(directory: interactionDirectory.appendingPathComponent("sections"))
     try sectionCanvasTest(directory: interactionDirectory.appendingPathComponent("section-canvas"))
+    try exportPixelBoundsTest(directory: interactionDirectory.appendingPathComponent("export-pixels"))
     try boardSharingTest(directory: interactionDirectory.appendingPathComponent("board-sharing"))
     try sidebarSelectionTest(directory: interactionDirectory.appendingPathComponent("sidebar-selection"))
     try overviewSelectionTest(directory: interactionDirectory.appendingPathComponent("overview-selection"))

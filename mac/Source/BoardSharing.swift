@@ -120,3 +120,69 @@ final class BoardShareSession: NSObject, NSSharingServicePickerDelegate, NSShari
 }
 
 enum BoardOutputAction: String { case png, pdf, copyPNG, share, airDrop }
+
+final class BoardOutputViewController: NSViewController {
+    private let scope: String
+    var perform: ((BoardOutputAction) -> Void)?
+    private let actions: [BoardOutputAction] = [.airDrop, .share, .copyPNG, .png, .pdf]
+
+    init(scope: String) {
+        self.scope = scope
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        view = NSView(frame: CGRect(x: 0, y: 0, width: 360, height: 330))
+        let header = PasteboardDialog.header(
+            title: "Export & Share", subtitle: scope,
+            symbol: "square.and.arrow.up")
+        var buttons: [NSButton] = []
+        for (index, entry) in [
+            ("AirDrop…", "airdrop"), ("Share…", "square.and.arrow.up"),
+            ("Copy as PNG", "doc.on.doc"), ("Export PNG…", "photo"), ("Export PDF…", "doc"),
+        ].enumerated() {
+            let button = NSButton(title: entry.0, target: self, action: #selector(choose(_:)))
+            button.tag = index
+            button.image = NSImage(systemSymbolName: entry.1, accessibilityDescription: nil)
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            PasteboardDialog.button(button, primary: index == 0)
+            buttons.append(button)
+        }
+        let send = NSStackView(views: Array(buttons.prefix(2)))
+        let save = NSStackView(views: Array(buttons.suffix(2)))
+        for row in [send, save] {
+            row.spacing = 8
+            row.distribution = .fillEqually
+        }
+        let separator = NSBox()
+        separator.boxType = .separator
+        let hint = PasteboardDialog.label(
+            "Images keep their transparent background.", size: 11,
+            secondary: true)
+        hint.alignment = .center
+        let stack = NSStackView(views: [header, send, buttons[2], separator, save, hint])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.setCustomSpacing(20, after: header)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        for child in stack.arrangedSubviews {
+            child.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor, constant: -20),
+        ])
+        preferredContentSize = view.frame.size
+    }
+
+    @objc private func choose(_ sender: NSButton) {
+        guard actions.indices.contains(sender.tag) else { return }
+        perform?(actions[sender.tag])
+    }
+}

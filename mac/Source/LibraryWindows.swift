@@ -7,24 +7,31 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
     let field = NSSearchField()
     let table = NSTableView()
     let status = NSTextField(labelWithString: "")
+    private let open = NSButton(title: "Go to Item", target: nil, action: nil)
     var results: [BoardSearchResult] = []
     var openResult: ((BoardSearchResult) -> Void)?
     init(store: BoardStore) {
         self.store = store
         let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 560, height: 490),
+            contentRect: CGRect(x: 0, y: 0, width: 560, height: 560),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Search workspaces and pages"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 420, height: 300)
+        window.minSize = NSSize(width: 460, height: 420)
         super.init(window: window)
-        let root = window.contentView!
+        let root = PasteboardDialog.surface(for: window)
+        let header = PasteboardDialog.header(
+            title: "Search Pasteboard",
+            subtitle: "Find notes, images and links across your workspaces.", symbol: "magnifyingglass")
+        field.controlSize = .large
         field.placeholderString = "Notes, text in images, pages, or source links"
         field.delegate = self
         field.sendsSearchStringImmediately = true
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
         table.addTableColumn(column)
         table.headerView = nil
+        table.style = .inset
+        table.backgroundColor = .clear
         table.rowHeight = 55
         table.delegate = self
         table.dataSource = self
@@ -34,26 +41,29 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-        let open = NSButton(title: "Go to Item", target: self, action: #selector(choose(_:)))
-        open.bezelStyle = .rounded
-        open.keyEquivalent = "\r"
+        PasteboardDialog.inset(scroll)
+        open.target = self
+        open.action = #selector(choose(_:))
+        PasteboardDialog.button(open, primary: true)
         status.font = .systemFont(ofSize: 11)
         status.textColor = .secondaryLabelColor
-        for view in [field, scroll, status, open] {
+        for view in [header, field, scroll, status, open] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            field.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
-            field.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            field.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            field.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 20),
+            field.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            field.trailingAnchor.constraint(equalTo: header.trailingAnchor),
             scroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 14),
             scroll.leadingAnchor.constraint(equalTo: field.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: field.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: open.topAnchor, constant: -16),
             open.trailingAnchor.constraint(equalTo: field.trailingAnchor),
-            open.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            open.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
             status.leadingAnchor.constraint(equalTo: field.leadingAnchor),
             status.centerYAnchor.constraint(equalTo: open.centerYAnchor),
             status.trailingAnchor.constraint(lessThanOrEqualTo: open.leadingAnchor, constant: -8),
@@ -74,6 +84,7 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
         results = BoardSearch.results(
             in: store.workspace, imageText: store.searchIndex.text, query: field.stringValue)
         table.reloadData()
+        open.isEnabled = !results.isEmpty
         if !results.isEmpty { table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
         let pending = store.searchIndex.pendingCount
         status.stringValue =
@@ -128,57 +139,74 @@ final class BackupsWindowController: NSWindowController {
     init(store: BoardStore) {
         self.store = store
         let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 560, height: 300), styleMask: [.titled, .closable],
+            contentRect: CGRect(x: 0, y: 0, width: 560, height: 432), styleMask: [.titled, .closable],
             backing: .buffered, defer: false)
         window.title = "Local backups"
         window.isReleasedWhenClosed = false
         super.init(window: window)
-        let root = window.contentView!
-        let intro = NSTextField(
-            wrappingLabelWithString:
-                "Pasteboard keeps local checkpoints as you work, up to once every five minutes when content changes. Images are included. Restoring adds new workspaces with their pages and keeps your current work."
-        )
-        let retention = NSTextField(
-            wrappingLabelWithString:
-                "Keeps 40 recent checkpoints, plus daily checkpoints for 14 days. Backups are stored on this Mac."
-        )
-        retention.font = .systemFont(ofSize: 11)
-        retention.textColor = .secondaryLabelColor
+        let root = PasteboardDialog.surface(for: window)
+        let header = PasteboardDialog.header(
+            title: "Local backups",
+            subtitle: "Automatic checkpoints, safely on this Mac.", symbol: "clock.arrow.circlepath")
+        let card = PasteboardDialogCard()
+        let heading = PasteboardDialog.label("Restore a checkpoint", weight: .semibold)
+        let intro = PasteboardDialog.label(
+            "Restore adds new workspaces and pages, keeping your current work.", secondary: true)
+        let retention = PasteboardDialog.label(
+            "Saved as you work, up to every five minutes. Includes images. Keeps 40 recent checkpoints and 14 daily checkpoints.",
+            size: 11, secondary: true)
         choices.target = self
         choices.action = #selector(selected(_:))
+        choices.controlSize = .large
+        choices.setAccessibilityLabel("Backup checkpoint")
         restore.target = self
         restore.action = #selector(restoreSelected(_:))
-        restore.bezelStyle = .rounded
+        PasteboardDialog.button(restore, primary: true)
         create.target = self
         create.action = #selector(createBackup(_:))
-        create.bezelStyle = .rounded
+        PasteboardDialog.button(create)
         let folder = NSButton(title: "Show Folder", target: self, action: #selector(showFolder(_:)))
-        folder.bezelStyle = .rounded
+        PasteboardDialog.button(folder)
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .secondaryLabelColor
-        for view in [intro, choices, detail, retention, restore, create, folder] {
+        for view in [header, card, retention, restore, create, folder] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
+        for view in [heading, intro, choices, detail] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            intro.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
-            intro.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
-            intro.topAnchor.constraint(equalTo: root.topAnchor, constant: 22),
-            choices.leadingAnchor.constraint(equalTo: intro.leadingAnchor),
-            choices.trailingAnchor.constraint(equalTo: intro.trailingAnchor),
-            choices.topAnchor.constraint(equalTo: intro.bottomAnchor, constant: 20),
-            detail.leadingAnchor.constraint(equalTo: intro.leadingAnchor),
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            card.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 20),
+            card.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            heading.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            heading.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+            heading.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            intro.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 6),
+            intro.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            intro.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+            choices.topAnchor.constraint(equalTo: intro.bottomAnchor, constant: 16),
+            choices.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            choices.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
             detail.topAnchor.constraint(equalTo: choices.bottomAnchor, constant: 10),
-            detail.trailingAnchor.constraint(equalTo: intro.trailingAnchor),
-            retention.leadingAnchor.constraint(equalTo: intro.leadingAnchor),
-            retention.trailingAnchor.constraint(equalTo: intro.trailingAnchor),
-            retention.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 16),
-            restore.trailingAnchor.constraint(equalTo: intro.trailingAnchor),
-            restore.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
+            detail.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            detail.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+            detail.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            retention.topAnchor.constraint(equalTo: card.bottomAnchor, constant: 12),
+            retention.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 4),
+            retention.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4),
+            restore.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            restore.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
             create.trailingAnchor.constraint(equalTo: restore.leadingAnchor, constant: -8),
             create.centerYAnchor.constraint(equalTo: restore.centerYAnchor),
-            folder.leadingAnchor.constraint(equalTo: intro.leadingAnchor),
+            folder.leadingAnchor.constraint(equalTo: card.leadingAnchor),
             folder.centerYAnchor.constraint(equalTo: restore.centerYAnchor),
+            retention.bottomAnchor.constraint(lessThanOrEqualTo: restore.topAnchor, constant: -16),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }

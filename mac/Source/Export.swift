@@ -70,8 +70,14 @@ struct BoardExport {
     func png(scale: CGFloat, transparent: Bool) throws -> Data {
         guard !cards.isEmpty else { throw Self.error("Add something to the board before exporting.") }
         let area = bounds
-        let width = ceil(area.width * scale)
-        let height = ceil(area.height * scale)
+        guard scale.isFinite, scale > 0, area.width.isFinite, area.height.isFinite,
+            area.width > 0, area.height > 0
+        else { throw Self.error("This export has invalid dimensions.") }
+        // Board geometry can be fractional (including tiny floating point overshoots).
+        // Choose the nearest raster size, then fit the exact artwork bounds to it.
+        // Rounding up the bitmap alone leaves a transparent row/column at its edge.
+        let width = max(1, (area.width * scale).rounded())
+        let height = max(1, (area.height * scale).rounded())
         guard width.isFinite, height.isFinite, width > 0, height > 0, width <= 16000, height <= 16000,
             width * height <= 64_000_000
         else { throw Self.error("This export is too large. Select a smaller area or choose 1× size.") }
@@ -83,6 +89,7 @@ struct BoardExport {
         else { throw Self.error("There isn’t enough memory to export this area.") }
         context.translateBy(x: 0, y: height)
         context.scaleBy(x: 1, y: -1)
+        context.scaleBy(x: width / (area.width * scale), y: height / (area.height * scale))
         try draw(in: context, area: area, scale: scale, transparent: transparent)
         guard let image = context.makeImage() else { throw Self.error("The image could not be rendered.") }
         let data = NSMutableData()

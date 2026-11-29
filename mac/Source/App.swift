@@ -175,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let backButton = NSButton()
     private var boardControls: [NSView] = []
     private let outputButton = PasteboardToolbarButton(title: "Export & Share", target: nil, action: nil)
+    private var outputPopover: NSPopover?
     private var shareSession: BoardShareSession?
     private var preparingShare = false
     private var headerControls: [NSView] = []
@@ -1454,8 +1455,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func showOutputMenu(_ sender: Any?) {
         canvas.finishEditing()
-        outputMenu().popUp(
-            positioning: nil, at: CGPoint(x: 0, y: outputButton.bounds.maxY + 6), in: outputButton)
+        guard canOutputBoard else { return }
+        if outputPopover?.isShown == true {
+            outputPopover?.performClose(nil)
+            return
+        }
+        let count = canvas.selection.count
+        let controller = BoardOutputViewController(
+            scope: count == 0
+                ? "Whole board · \(store.board.cards.count) items"
+                : "\(count) selected \(count == 1 ? "item" : "items")")
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = controller
+        controller.perform = { [weak self, weak popover] action in
+            popover?.performClose(nil)
+            guard let self else { return }
+            switch action {
+            case .png: self.exportPNG(nil)
+            case .pdf: self.exportPDF(nil)
+            case .copyPNG: self.copyBoardPNG(nil)
+            case .share: self.shareBoard(nil)
+            case .airDrop: self.airDropBoard(nil)
+            }
+        }
+        outputPopover = popover
+        popover.show(relativeTo: outputButton.bounds, of: outputButton, preferredEdge: .maxY)
     }
     @objc func exportPNG(_ sender: Any?) { exportArtwork(pdf: false) }
     @objc func exportPDF(_ sender: Any?) { exportArtwork(pdf: true) }
@@ -1466,6 +1491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let selected = boardOutput(selectionOnly: true)
         let panel = NSSavePanel()
         panel.title = pdf ? "Export PDF" : "Export PNG"
+        panel.prompt = "Export"
         panel.allowedContentTypes = [pdf ? .pdf : .png]
         panel.nameFieldStringValue = whole.name + (pdf ? ".pdf" : ".png")
         let scope = NSPopUpButton()
@@ -1477,10 +1503,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         scale.addItems(withTitles: ["1× size", "2× size"])
         let transparent = NSButton(checkboxWithTitle: "Transparent background", target: nil, action: nil)
         transparent.state = .on
-        let accessories = NSStackView(views: pdf ? [scope, transparent] : [scope, scale, transparent])
+        func option(_ title: String, _ control: NSView) -> NSView {
+            let label = PasteboardDialog.label(title, size: 12, secondary: true)
+            label.widthAnchor.constraint(equalToConstant: 70).isActive = true
+            let row = NSStackView(views: [label, control])
+            row.spacing = 12
+            control.widthAnchor.constraint(equalToConstant: 210).isActive = true
+            return row
+        }
+        let scopeRow = option("Export", scope)
+        let accessories = NSStackView(
+            views: pdf
+                ? [scopeRow, transparent] : [scopeRow, option("Resolution", scale), transparent])
         accessories.orientation = .vertical
         accessories.alignment = .leading
-        accessories.spacing = 8
+        accessories.spacing = 12
         panel.accessoryView = accessories
         panel.beginSheetModal(for: window) { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }

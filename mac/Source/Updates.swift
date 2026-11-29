@@ -22,46 +22,36 @@ final class UpdatesWindowController: NSWindowController {
         self.installed = installed
         self.stateDirectory = stateDirectory
         let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 560, height: 610), styleMask: [.titled, .closable],
+            contentRect: CGRect(x: 0, y: 0, width: 540, height: 520), styleMask: [.titled, .closable],
             backing: .buffered, defer: false)
         window.title = "Pasteboard Updates"
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .pasteboardCanvas
         super.init(window: window)
+        let root = PasteboardDialog.surface(for: window)
+        let header = PasteboardDialog.header(
+            title: "Pasteboard updates",
+            subtitle: "Version \(installed.version) · Build \(installed.build)")
+        let card = PasteboardDialogCard()
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        window.contentView!.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor, constant: 28),
-            stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor, constant: -28),
-            stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor, constant: 26),
-        ])
-        let heading = NSTextField(labelWithString: "App updates")
-        heading.font = .systemFont(ofSize: 24, weight: .semibold)
-        heading.textColor = .pasteboardInk
-        let current = NSTextField(
-            labelWithString: "Installed: Pasteboard \(installed.version) · build \(installed.build)")
-        current.font = .systemFont(ofSize: 13)
-        current.textColor = .pasteboardMuted
-        latestLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        latestLabel.textColor = .pasteboardInk
+        latestLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        latestLabel.textColor = .labelColor
         for label in [messageLabel, notesLabel] {
-            label.font = .systemFont(ofSize: 12)
-            label.textColor = .pasteboardInk
-            label.preferredMaxLayoutWidth = 504
+            label.font = .systemFont(ofSize: 13)
+            label.textColor = .secondaryLabelColor
+            label.preferredMaxLayoutWidth = 452
         }
-        checkedLabel.font = .systemFont(ofSize: 10)
-        checkedLabel.textColor = .pasteboardMuted
-        let channel = NSTextField(
-            wrappingLabelWithString: remoteChannel
-                ? "GitHub releases · downloads are checked before your app is replaced."
-                : "Local release channel · checks the builds created for this Mac.")
-        channel.font = .systemFont(ofSize: 11)
-        channel.textColor = .pasteboardMuted
-        channel.preferredMaxLayoutWidth = 504
+        notesLabel.maximumNumberOfLines = 7
+        notesLabel.lineBreakMode = .byTruncatingTail
+        checkedLabel.font = .systemFont(ofSize: 11)
+        checkedLabel.textColor = .secondaryLabelColor
+        let channel = PasteboardDialog.label(
+            remoteChannel
+                ? "Updates from GitHub. Your boards stay on this Mac."
+                : "Local release channel for this Mac.", size: 11, secondary: true)
+        channel.alignment = .center
         checkButton = NSButton(title: "Check Again", target: self, action: #selector(check(_:)))
         appButton = NSButton(
             title: remoteChannel ? "Release Notes" : "Show Latest App", target: self,
@@ -71,31 +61,54 @@ final class UpdatesWindowController: NSWindowController {
             action: #selector(showArchive(_:)))
         installButton = NSButton(
             title: "Update and Relaunch", target: self, action: #selector(installUpdate(_:)))
-        installButton.bezelStyle = .rounded
-        installButton.controlSize = .large
-        installButton.bezelColor = .pasteboardAccent
-        installButton.contentTintColor = .white
+        PasteboardDialog.button(installButton, primary: true)
+        PasteboardDialog.button(checkButton)
         installButton.isEnabled = false
-        let buttons = NSStackView(views: [checkButton, appButton, archiveButton])
-        buttons.orientation = .horizontal
+        let buttons = NSStackView(views: [checkButton, installButton])
         buttons.spacing = 8
-        for button in [checkButton!, appButton!, archiveButton!] {
-            button.bezelStyle = .rounded
-            button.controlSize = .large
-        }
         let folderButton = NSButton(
-            title: remoteChannel ? "View on GitHub" : "Open update folder", target: self,
+            title: remoteChannel ? "View on GitHub" : "Open Update Folder", target: self,
             action: #selector(showFolder(_:)))
-        folderButton.isBordered = false
-        folderButton.contentTintColor = .pasteboardAccent
         folderButton.isEnabled = installed.folderURL != nil
-        for view in [
-            heading, current, latestLabel, messageLabel, notesLabel, installButton!, buttons, folderButton,
-            checkedLabel, channel,
-        ] { stack.addArrangedSubview(view) }
-        for label in [messageLabel, notesLabel, channel] {
+        let links = NSStackView(views: [appButton, archiveButton, folderButton])
+        links.spacing = 12
+        for button in [appButton!, archiveButton!, folderButton] {
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 12)
+            button.contentTintColor = .linkColor
+        }
+        for view in [header, card, buttons, links, checkedLabel, channel] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(stack)
+        for view in [latestLabel, messageLabel, notesLabel] { stack.addArrangedSubview(view) }
+        for label in [latestLabel, messageLabel, notesLabel] {
             label.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            card.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 20),
+            card.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 20),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -20),
+            buttons.topAnchor.constraint(equalTo: card.bottomAnchor, constant: 20),
+            buttons.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            links.topAnchor.constraint(equalTo: buttons.bottomAnchor, constant: 16),
+            links.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            checkedLabel.topAnchor.constraint(equalTo: links.bottomAnchor, constant: 14),
+            checkedLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            channel.topAnchor.constraint(equalTo: checkedLabel.bottomAnchor, constant: 6),
+            channel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            channel.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            channel.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -20),
+        ])
         window.center()
     }
     required init?(coder: NSCoder) { fatalError() }

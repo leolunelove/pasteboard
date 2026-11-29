@@ -57,6 +57,17 @@ func boardSharingTest(directory: URL) throws {
         let item = menu.items.first { $0.title == title }!
         try check(delegate.validateMenuItem(item))
     }
+    let outputPanel = BoardOutputViewController(scope: "2 selected items")
+    var panelActions: [BoardOutputAction] = []
+    outputPanel.perform = { panelActions.append($0) }
+    func buttons(in view: NSView) -> [NSButton] {
+        (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons(in: $0) }
+    }
+    outputPanel.view.layoutSubtreeIfNeeded()
+    let outputButtons = buttons(in: outputPanel.view)
+    try check(outputButtons.count == 5)
+    for button in outputButtons { button.performClick(nil) }
+    try check(Set(panelActions.map(\.rawValue)) == Set(["png", "pdf", "copyPNG", "share", "airDrop"]))
     let event = NSEvent.mouseEvent(
         with: .rightMouseDown,
         location: delegate.canvas.convert(

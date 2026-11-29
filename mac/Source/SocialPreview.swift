@@ -138,12 +138,6 @@ struct SocialArtwork {
     }
 }
 
-private final class SocialPreviewSurface: NSView {
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        dirtyRect.fill()
-    }
-}
 final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextViewDelegate {
     private final class Document: NSView { override var isFlipped: Bool { true } }
     private let store: BoardStore
@@ -176,8 +170,7 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
         window.minSize = CGSize(width: 900, height: 650)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = SocialPreviewSurface(frame: window.contentView!.bounds)
-        let content = window.contentView!
+        let content = PasteboardDialog.surface(for: window)
         let controls = NSStackView()
         controls.orientation = .vertical
         controls.alignment = .leading
@@ -185,7 +178,7 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
         controls.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(controls)
         imageScroll.drawsBackground = true
-        imageScroll.backgroundColor = .pasteboardCanvas
+        PasteboardDialog.inset(imageScroll)
         imageScroll.hasVerticalScroller = true
         imageScroll.documentView = imageDocument
         imageScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -208,7 +201,7 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
             controls.addArrangedSubview(label)
             label.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
         }
-        label("Ready to post", size: 25, bold: true)
+        label("Ready to post", size: 20, bold: true)
         label("\(post.pageName) · \(post.title)")
         for (picker, titles, name) in [
             (platform, SocialPlatform.allCases.map(\.title), "Social platform"),
@@ -224,7 +217,7 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
         }
         label("Caption", bold: true)
         let captionScroll = NSScrollView()
-        captionScroll.borderType = .bezelBorder
+        PasteboardDialog.inset(captionScroll)
         captionScroll.hasVerticalScroller = true
         captionScroll.documentView = caption
         caption.isRichText = false
@@ -237,9 +230,18 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
         caption.allowsUndo = true
         caption.setAccessibilityLabel("Draft caption. Write a placeholder caption for your post.")
         caption.delegate = self
-        controls.addArrangedSubview(captionScroll)
-        captionScroll.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
-        captionScroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        let captionCard = PasteboardDialogCard()
+        controls.addArrangedSubview(captionCard)
+        captionCard.widthAnchor.constraint(equalTo: controls.widthAnchor).isActive = true
+        captionCard.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        captionScroll.translatesAutoresizingMaskIntoConstraints = false
+        captionCard.addSubview(captionScroll)
+        NSLayoutConstraint.activate([
+            captionScroll.leadingAnchor.constraint(equalTo: captionCard.leadingAnchor, constant: 1),
+            captionScroll.trailingAnchor.constraint(equalTo: captionCard.trailingAnchor, constant: -1),
+            captionScroll.topAnchor.constraint(equalTo: captionCard.topAnchor, constant: 1),
+            captionScroll.bottomAnchor.constraint(equalTo: captionCard.bottomAnchor, constant: -1),
+        ])
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
         controls.addArrangedSubview(status)
@@ -250,7 +252,7 @@ final class SocialPreviewWindow: NSWindowController, NSWindowDelegate, NSTextVie
             row.distribution = .fillEqually
             for (title, action) in entries {
                 let button = NSButton(title: title, target: self, action: action)
-                button.bezelStyle = .rounded
+                PasteboardDialog.button(button, primary: action == #selector(saveDraft(_:)))
                 row.addArrangedSubview(button)
                 if action == #selector(toggleReady(_:)) { readyButton = button }
                 if exports { exportButtons.append(button) }
