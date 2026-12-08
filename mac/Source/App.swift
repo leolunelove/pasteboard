@@ -72,6 +72,7 @@ final class BoardButton: PasteboardHoverButton {
         super.keyDown(with: event)
     }
     var symbolName = "square.grid.2x2"
+    var searchStyle = false
     var emphasized = false
     var badge: String?
     var badgeAlwaysVisible = false
@@ -89,13 +90,26 @@ final class BoardButton: PasteboardHoverButton {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 8, yRadius: 8)
-        if active || selectedForMerge || dropTarget {
+        let radius: CGFloat = searchStyle ? bounds.height / 2 : 11
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
+        if searchStyle {
+            NSColor.pasteboardSurface.setFill()
+            shape.fill()
+            NSColor.pasteboardBorder.withAlphaComponent(hovering ? 1 : 0.7).setStroke()
+            shape.stroke()
+        } else if active || selectedForMerge || dropTarget {
             NSColor.pasteboardSelection.setFill()
             shape.fill()
         } else if hovering {
             NSColor.pasteboardSurface.withAlphaComponent(0.65).setFill()
             shape.fill()
+        }
+        if active && !showsMergeSelection {
+            NSColor.pasteboardAccent.setFill()
+            NSBezierPath(
+                roundedRect: CGRect(x: 4, y: bounds.midY - 8, width: 3, height: 16),
+                xRadius: 1.5, yRadius: 1.5
+            ).fill()
         }
         if dropTarget || window?.firstResponder === self {
             NSColor.pasteboardAccent.withAlphaComponent(0.8).setStroke()
@@ -189,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var itemLabel = NSTextField(labelWithString: "")
     private var sidebarSignature = ""
     private var revealedSidebarBoard: UUID?
+    private var presentedRoute: String?
+    private var presentedBoardID: UUID?
     private var collapsedWorkspaces = Set<UUID>()
     private var sidebarTargets: [(NSView, UUID, BoardButton)] = []
     private var sidebarScroll: NSScrollView?
@@ -453,6 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let mark = NSImageView(image: PasteboardArtwork.smallIcon)
         mark.setAccessibilityLabel("Pasteboard")
         let search = BoardButton(title: "Search boards", target: self, action: #selector(showSearch(_:)))
+        search.searchStyle = true
         search.symbolName = "magnifyingglass"
         search.badge = "⌘F"
         search.badgeAlwaysVisible = true
@@ -530,7 +547,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             search.topAnchor.constraint(equalTo: mark.bottomAnchor, constant: 25),
             search.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
             search.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -14),
-            search.heightAnchor.constraint(equalToConstant: 34),
+            search.heightAnchor.constraint(equalToConstant: 38),
             readyButton.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 3),
             readyButton.leadingAnchor.constraint(equalTo: search.leadingAnchor),
             readyButton.trailingAnchor.constraint(equalTo: search.trailingAnchor),
@@ -583,7 +600,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rename.numberOfClicksRequired = 2
         titleLabel.addGestureRecognizer(rename)
         titleLabel.toolTip = "Double-click to rename"
-        titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 21, weight: .semibold)
         titleLabel.textColor = .pasteboardInk
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -796,6 +813,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         searchWindow?.reload()
         socialWindow?.refreshFromStore()
         videoWindow?.refreshFromStore()
+        let route = store.board.id.uuidString + (showsGlobalReady ? ":ready" : ":board")
+        if presentedRoute != route {
+            if let previous = presentedBoardID {
+                let forward = store.workspace.ancestors(of: store.board.id).contains { $0.id == previous }
+                let backward = store.workspace.ancestors(of: previous).contains { $0.id == store.board.id }
+                PasteboardMotion.reveal(
+                    isOverview ? overview : canvas,
+                    direction: showsGlobalReady ? 0 : forward ? 1 : backward ? -1 : 0)
+            }
+            presentedRoute = route
+            presentedBoardID = store.board.id
+        }
     }
     private func revealActiveSidebarRow() {
         window?.contentView?.layoutSubtreeIfNeeded()

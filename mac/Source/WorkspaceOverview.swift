@@ -8,7 +8,7 @@ extension BoardStore {
     }
 }
 
-final class PagePreviewButton: NSButton {
+final class PagePreviewButton: PasteboardHoverButton {
     var subtitle: String?
     var page: Board
     unowned let store: BoardStore
@@ -19,8 +19,6 @@ final class PagePreviewButton: NSButton {
     var showsSelection = false { didSet { needsDisplay = true } }
     private(set) var interactionModifiers: NSEvent.ModifierFlags = []
     var selectionKeyAction: ((NSEvent) -> Bool)?
-    private var hovering = false
-    private var hoverArea: NSTrackingArea?
     init(page: Board, store: BoardStore, target: AnyObject, action: Selector) {
         self.page = page
         self.store = store
@@ -36,21 +34,6 @@ final class PagePreviewButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
-    override func updateTrackingAreas() {
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        hoverArea = NSTrackingArea(
-            rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self)
-        addTrackingArea(hoverArea!)
-        super.updateTrackingAreas()
-    }
-    override func mouseEntered(with event: NSEvent) {
-        hovering = true
-        needsDisplay = true
-    }
-    override func mouseExited(with event: NSEvent) {
-        hovering = false
-        needsDisplay = true
-    }
     override func mouseDown(with event: NSEvent) {
         interactionModifiers = event.modifierFlags
         defer { interactionModifiers = [] }
@@ -80,13 +63,13 @@ final class PagePreviewButton: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.pasteboardSurface.setFill()
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 16, yRadius: 16)
         shape.fill()
         (selectedForMerge
             ? NSColor.pasteboardAccent
             : hovering
-                ? NSColor.pasteboardAccent.withAlphaComponent(0.4)
-                : NSColor.pasteboardBorder.withAlphaComponent(0.75)).setStroke()
+                ? NSColor.pasteboardMuted.withAlphaComponent(0.35)
+                : NSColor.pasteboardBorder.withAlphaComponent(0.55)).setStroke()
         shape.lineWidth = selectedForMerge ? 2 : 1
         shape.stroke()
         if compactPost {
@@ -99,9 +82,9 @@ final class PagePreviewButton: NSButton {
             drawKeyboardFocus()
             return
         }
-        let preview = CGRect(x: 2, y: 2, width: bounds.width - 4, height: bounds.height - 67)
+        let preview = CGRect(x: 8, y: 8, width: bounds.width - 16, height: bounds.height - 76)
         NSColor.pasteboardCanvas.setFill()
-        NSBezierPath(roundedRect: preview, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(roundedRect: preview, xRadius: 12, yRadius: 12).fill()
         if isFolder {
             let config = NSImage.SymbolConfiguration(pointSize: 34, weight: .light).applying(
                 .init(paletteColors: [NSColor.pasteboardAccent.withAlphaComponent(0.8)]))
@@ -129,17 +112,24 @@ final class PagePreviewButton: NSButton {
         let truncation = NSMutableParagraphStyle()
         truncation.lineBreakMode = .byTruncatingTail
         (page.name as NSString).draw(
-            in: CGRect(x: 16, y: bounds.height - 51, width: bounds.width - 32, height: 23),
+            in: CGRect(x: 16, y: bounds.height - 51, width: bounds.width - 62, height: 23),
             withAttributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
                 .foregroundColor: NSColor.pasteboardInk, .paragraphStyle: truncation,
             ])
         ((subtitle ?? "\(page.cards.count) \(page.cards.count == 1 ? "item" : "items")") as NSString).draw(
-            in: CGRect(x: 16, y: bounds.height - 28, width: bounds.width - 32, height: 18),
+            in: CGRect(x: 16, y: bounds.height - 28, width: bounds.width - 62, height: 18),
             withAttributes: [
-                .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.pasteboardMuted,
+                .font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: NSColor.pasteboardMuted,
                 .paragraphStyle: truncation,
             ])
+        if !showsSelection {
+            let arrow = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+                .applying(.init(paletteColors: [hovering ? NSColor.pasteboardInk : .pasteboardMuted]))
+            NSImage(systemSymbolName: "arrow.up.right", accessibilityDescription: nil)?
+                .withSymbolConfiguration(arrow)?.draw(
+                    in: CGRect(x: bounds.width - 33, y: bounds.height - 44, width: 14, height: 14))
+        }
         if showsSelection && !isFolder {
             let circle = CGRect(x: bounds.width - 39, y: 21, width: 20, height: 20)
             (selectedForMerge ? NSColor.pasteboardAccent : NSColor.pasteboardSurface).setFill()
@@ -165,7 +155,7 @@ final class PagePreviewButton: NSButton {
         let scale = min(
             (preview.width - 16) / max(1, box.width), (preview.height - 16) / max(1, box.height))
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: preview, xRadius: 8, yRadius: 8).addClip()
+        NSBezierPath(roundedRect: preview, xRadius: 12, yRadius: 12).addClip()
         for card in page.cards.prefix(150) {
             let rect = CGRect(
                 x: preview.midX + (card.x - box.midX) * scale,
@@ -330,7 +320,7 @@ final class WorkspaceOverview: NSView {
         scroll.autohidesScrollers = true
         scroll.documentView = document
         addSubview(scroll)
-        heading.font = .systemFont(ofSize: 19, weight: .semibold)
+        heading.font = .systemFont(ofSize: 23, weight: .semibold)
         heading.textColor = .pasteboardInk
         detail.font = .systemFont(ofSize: 12)
         detail.textColor = .pasteboardMuted
@@ -561,11 +551,11 @@ final class WorkspaceOverview: NSView {
         super.layout()
         scroll.frame = bounds
         let width = max(1, scroll.contentSize.width)
-        let gap: CGFloat = 20
+        let gap: CGFloat = 22
         let margin: CGFloat = width < 700 ? 24 : 32
         let columns = max(1, Int((width - margin * 2 + gap) / 258))
         let tileWidth = max(160, (width - margin * 2 - CGFloat(columns - 1) * gap) / CGFloat(columns))
-        let tileHeight: CGFloat = 232
+        let tileHeight: CGFloat = 250
         let rowHeight = tileHeight + gap
         let top: CGFloat = 28
         back.frame = CGRect(x: margin - 5, y: 14, width: 70, height: 26)
@@ -580,10 +570,10 @@ final class WorkspaceOverview: NSView {
         readyEmpty.isHidden = !readyTiles.isEmpty || (!global && readyTiles.isEmpty)
         // Keep an inner folder's boards and selection controls above its ready posts.
         let pageTop = folderFirst ? top : top + readyHeight
-        heading.frame = CGRect(x: margin, y: pageTop, width: width - margin * 2, height: 29)
-        detail.frame = CGRect(x: margin, y: pageTop + 33, width: width - margin * 2, height: 20)
+        heading.frame = CGRect(x: margin, y: pageTop, width: width - margin * 2, height: 32)
+        detail.frame = CGRect(x: margin, y: pageTop + 37, width: width - margin * 2, height: 20)
         selectionHint.frame = detail.frame
-        let toolbarY = pageTop + 68
+        let toolbarY = pageTop + 74
         create.frame = CGRect(x: margin, y: toolbarY, width: 110, height: 32)
         createFolder.frame = CGRect(x: margin + 118, y: toolbarY, width: 116, height: 32)
         let selectWidth: CGFloat = selecting ? 64 : 120

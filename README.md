@@ -42,6 +42,7 @@ No account is needed in the app. Boards and images stay on your Mac. The website
 - **Workspace overview:** click a workspace to see its pages as visual cards. Existing main-board items move into a new inner **Board** page on first launch, after saving a backup. Open, create, rename or delete pages from the overview. Pasting there starts a new page.
 - **Images and text:** paste or drop images, transparent PNGs, SVG artwork and notes. Add colour swatches with visible HEX values.
 - **Your preferred appearance:** choose System, Light or Dark at the bottom of the sidebar, or under View → Appearance. Artwork and exports keep their original colours.
+- **Responsive feedback:** short folder/board transitions, hover and press responses, and a gentle arrival cue for pasted items. Dragging immediately takes over. Motion respects macOS Reduce Motion and leaves board coordinates, exports and undo unchanged.
 - **An infinite board:** pan, zoom, find items with Tab, or jump around using the minimap.
 - **Arrange together:** move and resize groups in proportion, with alignment and equal-spacing guides. Use **Arrange** to align or distribute selected items; complete groups move as single objects.
 - **Keep things organised:** workspaces, named pages, drag between pages, search and locking.

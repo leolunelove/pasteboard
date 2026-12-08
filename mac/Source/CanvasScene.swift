@@ -59,6 +59,17 @@ final class CanvasScene {
         }
     }
     private var artwork: [UUID: Artwork] = [:]
+    private var arrivalIDs = Set<UUID>()
+    private var arrivalBoardID: UUID?
+    private var arrivalDeadline: CFTimeInterval = 0
+
+    func revealAddedCards(_ ids: Set<UUID>, on boardID: UUID) {
+        guard !PasteboardMotion.reduceMotion else { return }
+        if arrivalBoardID != boardID { arrivalIDs.removeAll() }
+        arrivalBoardID = boardID
+        arrivalIDs.formUnion(ids)
+        arrivalDeadline = CACurrentMediaTime() + 0.5
+    }
     private var previousZoom: CGFloat = 0
     private var renderedCards: [Card] = []
     private var renderedSelection = Set<UUID>()
@@ -105,6 +116,9 @@ final class CanvasScene {
         color: (Int) -> NSColor, backingScale: CGFloat, appearance: NSAppearance? = nil
     ) {
         let appearance = appearance ?? NSApp.effectiveAppearance
+        if arrivalBoardID != store.board.id || CACurrentMediaTime() > arrivalDeadline {
+            arrivalIDs.removeAll()
+        }
         appearance.performAsCurrentDrawingAppearance {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -225,12 +239,14 @@ final class CanvasScene {
                 let selected = selection.contains(card.id) && card.groupID == nil
                 if art.layer.zPosition != CGFloat(i) { art.layer.zPosition = CGFloat(i) }
                 if art.card?.x != card.x || art.card?.y != card.y {
+                    art.layer.removeAnimation(forKey: PasteboardMotion.arrivalKey)
                     art.layer.position = CGPoint(x: card.x, y: card.y)
                 }
                 let bounds = CGRect(x: 0, y: 0, width: card.width, height: card.height)
                 let sizeChanged = art.card?.width != card.width || art.card?.height != card.height
                 let styleChanged = art.card?.renderScale != card.renderScale
                 if sizeChanged || styleChanged {
+                    art.layer.removeAnimation(forKey: PasteboardMotion.arrivalKey)
                     art.layer.bounds = bounds
                     art.content.frame = bounds
                     let style = card.renderScale
@@ -334,6 +350,9 @@ final class CanvasScene {
                 }
                 art.card = card
                 art.selected = selected
+                if arrivalIDs.remove(card.id) != nil {
+                    PasteboardMotion.arrive(art.layer, zoom: zoom)
+                }
             }
             previousZoom = zoom
             renderedCards = cards

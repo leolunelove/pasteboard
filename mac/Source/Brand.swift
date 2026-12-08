@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 extension NSColor {
     convenience init(hex: UInt32) {
@@ -14,13 +15,13 @@ extension NSColor {
     static let pasteboardInk = adaptive("Ink", light: 0x242629, dark: 0xECEEF3)
     static let pasteboardAccent = adaptive("Accent", light: 0x3456C8, dark: 0x97ADFF)
     static let pasteboardAction = adaptive("Action", light: 0x3456C8, dark: 0x4564D9)
-    static let pasteboardCanvas = adaptive("Canvas", light: 0xF5F4F0, dark: 0x1A1C21)
+    static let pasteboardCanvas = adaptive("Canvas", light: 0xF8F8F6, dark: 0x191B1F)
     static let pasteboardMuted = adaptive("Muted", light: 0x656A73, dark: 0xA1A7B3)
-    static let pasteboardChrome = adaptive("Chrome", light: 0xECEBE7, dark: 0x202228)
+    static let pasteboardChrome = adaptive("Chrome", light: 0xF2F2F0, dark: 0x202228)
     static let pasteboardSurface = adaptive("Surface", light: 0xFFFFFF, dark: 0x2A2D35)
-    static let pasteboardBorder = adaptive("Border", light: 0xDDDDD5, dark: 0x353840)
-    static let pasteboardGrid = adaptive("Grid", light: 0xD8D8D1, dark: 0x30333B)
-    static let pasteboardSelection = adaptive("Selection", light: 0xDEE4F3, dark: 0x303C5C)
+    static let pasteboardBorder = adaptive("Border", light: 0xE2E3DF, dark: 0x353840)
+    static let pasteboardGrid = adaptive("Grid", light: 0xDDDFDB, dark: 0x30333B)
+    static let pasteboardSelection = adaptive("Selection", light: 0xE6EBFB, dark: 0x303C5C)
     // Artwork remains paper coloured in either appearance, including exports.
     static let pasteboardReady = adaptive("Ready", light: 0x24774E, dark: 0x8AD2B2)
     static let pasteboardNoteInk = NSColor(hex: 0x242629)
@@ -150,6 +151,67 @@ enum PasteboardArtwork {
     static let smallIcon = NSImage(cgImage: icon(pixels: 128), size: CGSize(width: 32, height: 32))
 }
 
+/// Presentation-only motion. Hit regions, board coordinates and undo state never animate.
+enum PasteboardMotion {
+    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static let navigationKey = "pasteboard.navigation"
+    static let arrivalKey = "pasteboard.arrival"
+
+    static func reveal(_ view: NSView, direction: CGFloat = 0, reduced: Bool = reduceMotion) {
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        layer.removeAnimation(forKey: navigationKey)
+        guard !reduced, view.window?.isVisible == true else { return }
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0.3
+        opacity.toValue = 1
+        let translation = CABasicAnimation(keyPath: "transform.translation.x")
+        translation.fromValue = direction * 16
+        translation.toValue = 0
+        let animation = CAAnimationGroup()
+        animation.animations = [opacity, translation]
+        animation.duration = 0.22
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1)
+        layer.add(animation, forKey: navigationKey)
+    }
+
+    static func arrive(_ layer: CALayer, zoom: CGFloat, reduced: Bool = reduceMotion) {
+        layer.removeAnimation(forKey: arrivalKey)
+        guard !reduced else { return }
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 0
+        opacity.toValue = 1
+        let translation = CABasicAnimation(keyPath: "transform.translation.y")
+        translation.fromValue = 7 / max(0.1, zoom)
+        translation.toValue = 0
+        let animation = CAAnimationGroup()
+        animation.animations = [opacity, translation]
+        animation.duration = 0.24
+        animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.7, 0.2, 1)
+        layer.add(animation, forKey: arrivalKey)
+    }
+
+    static func hover(_ view: NSView) {
+        guard !reduceMotion else { return }
+        view.wantsLayer = true
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.12
+        view.layer?.add(fade, forKey: "pasteboard.hover")
+    }
+
+    static func press(_ view: NSView) {
+        guard !reduceMotion else { return }
+        view.wantsLayer = true
+        let scale = CAKeyframeAnimation(keyPath: "transform.scale")
+        scale.values = [1, 0.975, 1]
+        scale.keyTimes = [0, 0.35, 1]
+        scale.duration = 0.18
+        scale.timingFunctions = [.init(name: .easeOut), .init(name: .easeOut)]
+        view.layer?.add(scale, forKey: "pasteboard.press")
+    }
+}
+
 class PasteboardHoverButton: NSButton {
     private(set) var hovering = false
     private var hoverTracking: NSTrackingArea?
@@ -162,12 +224,18 @@ class PasteboardHoverButton: NSButton {
         hoverTracking = area
     }
     override func mouseEntered(with event: NSEvent) {
+        PasteboardMotion.hover(self)
         hovering = true
         needsDisplay = true
     }
     override func mouseExited(with event: NSEvent) {
+        PasteboardMotion.hover(self)
         hovering = false
         needsDisplay = true
+    }
+    override func mouseDown(with event: NSEvent) {
+        if isEnabled { PasteboardMotion.press(self) }
+        super.mouseDown(with: event)
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -191,7 +259,9 @@ final class PasteboardToolbarButton: PasteboardHoverButton {
     override func draw(_ dirtyRect: NSRect) {
         let pressed = cell?.isHighlighted == true
         let foreground: NSColor = primary ? .white : toggled ? .pasteboardAccent : .pasteboardInk
-        let panel = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+        let radius = min(16, bounds.height / 2)
+        let panel = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         let fill: NSColor
         if primary {
             let opacity: CGFloat = pressed ? 0.8 : (hovering ? 0.9 : 1)
@@ -235,7 +305,8 @@ final class PasteboardToolbarButton: PasteboardHoverButton {
         }
         if window?.firstResponder === self {
             NSColor.pasteboardAccent.withAlphaComponent(0.5).setStroke()
-            let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 5, yRadius: 5)
+            let focus = NSBezierPath(
+                roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: radius - 2, yRadius: radius - 2)
             focus.lineWidth = 2
             focus.stroke()
         }

@@ -1379,6 +1379,7 @@ final class BoardView: NSView, NSTextViewDelegate, NSMenuItemValidation {
     func append(_ cards: [Card], reveal: Bool = true, insertionPoint: CGPoint? = nil) {
         guard !cards.isEmpty else { return }
         store.replaceCards(store.board.cards + cards, name: "Add to Board", insertionPoint: insertionPoint)
+        scene.revealAddedCards(Set(cards.map(\.id)), on: store.board.id)
         if editingID == nil { selection = Set(cards.map(\.id)) }
         needsDisplay = true
         onSelection?()

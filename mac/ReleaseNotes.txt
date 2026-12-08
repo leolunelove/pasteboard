@@ -1,3 +1,3 @@
-Shared and exported PNGs no longer pick up a thin transparent bottom or side edge at fractional sizes; original transparency is preserved.
-Export & Share opens a compact native Mac panel with AirDrop, Share, Copy PNG and export actions.
-Search, local backups, app updates and post previews now share native Mac styling, consistent spacing and light/dark appearances.
+A calmer visual worktable with a rounded search field, softer sidebar selections, pill controls and larger board previews.
+Quick transitions connect folders and boards; subtle hover and press responses make controls feel more tactile.
+Pasted items settle gently into place, with immediate drag takeover. Presentation motion preserves board geometry, exports and undo, and respects macOS Reduce Motion.
