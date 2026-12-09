@@ -17,6 +17,6 @@ These preview builds use ad-hoc code signing. SHA-256 verifies integrity against
 
 ## Build and publish from GitHub
 
-The **Publish Mac release** Actions workflow can build the committed source on an Apple Silicon Mac runner, run the native checks, package the ZIP and updater manifest, and upload both before publishing the release. Run it manually from `main`, entering the version in `mac/Info.plist`. It refuses an existing release version. If asset upload fails, the release stays a draft.
+The **Publish Mac release** Actions workflow can build the committed source on an Apple Silicon Mac runner, run the native checks, package the ZIP and updater manifest, and upload both before publishing the release. Run it manually from `main`, entering the version in `mac/Info.plist`, or push a commit to `main` that changes `mac/Info.plist` and starts its subject with `Release Pasteboard `. Both conditions are required for automatic publishing. It refuses an existing release version. If asset upload fails, the release stays a draft.
 
 Afterward, copy the exact `website/release.json` from the workflow’s `release-metadata` artifact into a follow-up commit on `main` (or derive it from the published manifest). This triggers the Pages workflow with the matching public download checksum and size. Verify the public download and updater before announcing it.

@@ -12,16 +12,16 @@ extension NSColor {
             NSColor(hex: appearance.isPasteboardDark ? dark : light)
         }
     }
-    static let pasteboardInk = adaptive("Ink", light: 0x242629, dark: 0xECEEF3)
-    static let pasteboardAccent = adaptive("Accent", light: 0x3456C8, dark: 0x97ADFF)
-    static let pasteboardAction = adaptive("Action", light: 0x3456C8, dark: 0x4564D9)
-    static let pasteboardCanvas = adaptive("Canvas", light: 0xF8F8F6, dark: 0x191B1F)
-    static let pasteboardMuted = adaptive("Muted", light: 0x656A73, dark: 0xA1A7B3)
-    static let pasteboardChrome = adaptive("Chrome", light: 0xF2F2F0, dark: 0x202228)
-    static let pasteboardSurface = adaptive("Surface", light: 0xFFFFFF, dark: 0x2A2D35)
-    static let pasteboardBorder = adaptive("Border", light: 0xE2E3DF, dark: 0x353840)
-    static let pasteboardGrid = adaptive("Grid", light: 0xDDDFDB, dark: 0x30333B)
-    static let pasteboardSelection = adaptive("Selection", light: 0xE6EBFB, dark: 0x303C5C)
+    static let pasteboardInk = adaptive("Ink", light: 0x242629, dark: 0xEEF2FC)
+    static let pasteboardAccent = adaptive("Accent", light: 0x3456C8, dark: 0xA2B7FF)
+    static let pasteboardAction = adaptive("Action", light: 0x3456C8, dark: 0x4665D8)
+    static let pasteboardCanvas = adaptive("Canvas", light: 0xF8F8F6, dark: 0x151820)
+    static let pasteboardMuted = adaptive("Muted", light: 0x656A73, dark: 0xA4ADC1)
+    static let pasteboardChrome = adaptive("Chrome", light: 0xF2F2F0, dark: 0x1B1F2A)
+    static let pasteboardSurface = adaptive("Surface", light: 0xFFFFFF, dark: 0x252B39)
+    static let pasteboardBorder = adaptive("Border", light: 0xE2E3DF, dark: 0x363F53)
+    static let pasteboardGrid = adaptive("Grid", light: 0xDDDFDB, dark: 0x2B3242)
+    static let pasteboardSelection = adaptive("Selection", light: 0xE6EBFB, dark: 0x303F69)
     // Artwork remains paper coloured in either appearance, including exports.
     static let pasteboardReady = adaptive("Ready", light: 0x24774E, dark: 0x8AD2B2)
     static let pasteboardNoteInk = NSColor(hex: 0x242629)
@@ -35,7 +35,10 @@ enum PasteboardAppearance: String, CaseIterable {
     case system, light, dark
     static let defaultsKey = "PasteboardAppearance"
     static var current: Self {
-        Self(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .system
+        saved(in: .standard)
+    }
+    static func saved(in defaults: UserDefaults) -> Self {
+        Self(rawValue: defaults.string(forKey: defaultsKey) ?? "") ?? .dark
     }
     var title: String {
         switch self {
@@ -52,8 +55,8 @@ enum PasteboardAppearance: String, CaseIterable {
         }
     }
     func apply() { NSApp.appearance = appearance }
-    func select() {
-        UserDefaults.standard.set(rawValue, forKey: Self.defaultsKey)
+    func select(in defaults: UserDefaults = .standard) {
+        defaults.set(rawValue, forKey: Self.defaultsKey)
         apply()
     }
 }
@@ -335,59 +338,5 @@ final class PasteboardControlBar: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
-    }
-}
-
-final class PasteboardAppearanceSelector: NSView {
-    var selected = PasteboardAppearance.current { didSet { updateButtons() } }
-    var onChange: ((PasteboardAppearance) -> Void)?
-    private var buttons: [PasteboardToolbarButton] = []
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        for (mode, symbol) in [
-            (PasteboardAppearance.system, "circle.lefthalf.filled"), (.light, "sun.max"), (.dark, "moon"),
-        ] {
-            let button = PasteboardToolbarButton(title: "", target: self, action: #selector(choose(_:)))
-            button.identifier = .init(mode.rawValue)
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: mode.title)
-            button.quiet = true
-            button.isBordered = false
-            button.toolTip = mode == .system ? "Follow your Mac's appearance" : mode.title + " appearance"
-            button.setAccessibilityLabel(mode.title + " appearance")
-            addSubview(button)
-            buttons.append(button)
-        }
-        updateButtons()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    private func updateButtons() {
-        for button in buttons {
-            button.toggled = button.identifier?.rawValue == selected.rawValue
-            button.setAccessibilityValue(button.toggled ? "Selected" : "")
-        }
-        needsDisplay = true
-    }
-    override func layout() {
-        super.layout()
-        let width = (bounds.width - 6) / 3
-        for (index, button) in buttons.enumerated() {
-            button.frame = CGRect(
-                x: 3 + CGFloat(index) * width, y: 3, width: width, height: bounds.height - 6)
-        }
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.pasteboardBorder.withAlphaComponent(0.45).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-    @objc private func choose(_ sender: NSButton) {
-        guard let value = sender.identifier?.rawValue, let mode = PasteboardAppearance(rawValue: value) else {
-            return
-        }
-        selected = mode
-        onChange?(mode)
     }
 }

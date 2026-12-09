@@ -19,6 +19,7 @@ func selfTest() throws {
     _ = NSApplication.shared
     try exportPixelBoundsTest(directory: directory.appendingPathComponent("export-pixels"))
     try motionPresentationTest(directory: directory.appendingPathComponent("motion"))
+    try appearanceSettingsTest(directory: directory.appendingPathComponent("appearance"))
     try boardSharingTest(directory: directory.appendingPathComponent("board-sharing"))
     try sidebarSelectionTest(directory: directory.appendingPathComponent("sidebar-selection"))
     try nestedSectionsTest(directory: directory.appendingPathComponent("sections"))

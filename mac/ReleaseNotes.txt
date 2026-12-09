@@ -1,3 +1,4 @@
-A calmer visual worktable with a rounded search field, softer sidebar selections, pill controls and larger board previews.
-Quick transitions connect folders and boards; subtle hover and press responses make controls feel more tactile.
-Pasted items settle gently into place, with immediate drag takeover. Presentation motion preserves board geometry, exports and undo, and respects macOS Reduce Motion.
+Dark is now the default appearance, with charcoal-blue surfaces, clearer cobalt accents and balanced text contrast.
+Appearance lives in Settings, available from the sidebar or Pasteboard → Settings (Command-comma). Choose Dark, Light or System with visual previews and automatic saving.
+Existing saved Light/System choices are preserved. Artwork and exports keep their original colours in every appearance.
+The download website now matches the app, with dark and light appearances, subtle motion and updated previews.

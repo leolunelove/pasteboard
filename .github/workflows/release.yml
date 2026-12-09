@@ -1,6 +1,9 @@
 name: Publish Mac release
 
 on:
+  push:
+    branches: [main]
+    paths: [mac/Info.plist]
   workflow_dispatch:
     inputs:
       version:
@@ -17,7 +20,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Pasteboard '))
     runs-on: macos-15
     timeout-minutes: 25
     env:
@@ -33,7 +36,8 @@ jobs:
           info = plistlib.loads(Path('mac/Info.plist').read_bytes())
           version = info['CFBundleShortVersionString']
           assert re.fullmatch(r'\d+\.\d+\.\d+', version)
-          assert version == os.environ['EXPECTED_VERSION'], 'Requested version differs from source'
+          if os.environ.get('EXPECTED_VERSION'):
+              assert version == os.environ['EXPECTED_VERSION'], 'Requested version differs from source'
           assert subprocess.check_output(['uname', '-m'], text=True).strip() == 'arm64'
           result = subprocess.run(['gh', 'release', 'view', 'v' + version], capture_output=True)
           assert result.returncode != 0, 'This version already has a release; never replace published assets'
@@ -53,9 +57,9 @@ jobs:
       - name: Publish both assets together
         run: |
           python3 - <<'PY'
-          import os, subprocess
+          import os, plistlib, subprocess
           from pathlib import Path
-          version = os.environ['EXPECTED_VERSION']
+          version = plistlib.loads(Path('mac/Info.plist').read_bytes())['CFBundleShortVersionString']
           notes = '# What’s new\n\n' + '\n'.join('- ' + line for line in Path('mac/ReleaseNotes.txt').read_text().splitlines() if line.strip()) + '\n'
           Path('/tmp/pasteboard-release-notes.md').write_text(notes)
           subprocess.run(['gh', 'release', 'create', 'v' + version, '--draft', '--target', os.environ['GITHUB_SHA'], '--title', 'Pasteboard ' + version, '--notes-file', '/tmp/pasteboard-release-notes.md'], check=True)

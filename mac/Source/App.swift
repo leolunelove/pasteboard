@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let sidebarMergePanel = SidebarMergePanel()
     private let sidebarSelectButton = NSButton()
     private var sidebarMergeHeight: NSLayoutConstraint?
-    private let appearancePicker = PasteboardAppearanceSelector()
+    private var settingsWindow: SettingsWindowController?
     var itemLabel = NSTextField(labelWithString: "")
     private var sidebarSignature = ""
     private var revealedSidebarBoard: UUID?
@@ -515,9 +515,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rows.spacing = 2
         rows.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(rows)
-        let appearanceLabel = label("Appearance", size: 10.5, color: .pasteboardMuted)
-        appearancePicker.onChange = { [weak self] mode in self?.changeAppearance(mode) }
-        appearancePicker.setAccessibilityLabel("Appearance")
+        let settings = BoardButton(title: "Settings", target: self, action: #selector(showSettings(_:)))
+        settings.symbolName = "gearshape"
+        settings.isBordered = false
+        settings.toolTip = "Appearance and preferences (⌘,)"
+        settings.setAccessibilityLabel("Settings")
         let backups = NSButton(title: "Backups", target: self, action: #selector(showBackups(_:)))
         let updates = NSButton(title: "Updates", target: self, action: #selector(showUpdates(_:)))
         for (control, symbol) in [(backups, "clock.arrow.circlepath"), (updates, "arrow.down.circle")] {
@@ -532,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let line = Surface(NSColor.pasteboardBorder.withAlphaComponent(0.7))
         for view in [
             mark, brand, search, readyButton, section, plus, sidebarSelectButton, scroll,
-            sidebarMergePanel, backups, updates, appearanceLabel, appearancePicker, line,
+            sidebarMergePanel, backups, updates, settings, line,
         ] {
             view.translatesAutoresizingMaskIntoConstraints = false
             sidebar.addSubview(view)
@@ -581,17 +583,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             line.heightAnchor.constraint(equalToConstant: 1),
             line.bottomAnchor.constraint(equalTo: backups.topAnchor, constant: -12),
             backups.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 22),
-            backups.bottomAnchor.constraint(equalTo: appearancePicker.topAnchor, constant: -12),
+            backups.bottomAnchor.constraint(equalTo: settings.topAnchor, constant: -10),
             backups.heightAnchor.constraint(equalToConstant: 24),
             updates.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
             updates.centerYAnchor.constraint(equalTo: backups.centerYAnchor),
             updates.heightAnchor.constraint(equalToConstant: 24),
-            appearanceLabel.leadingAnchor.constraint(equalTo: backups.leadingAnchor),
-            appearanceLabel.centerYAnchor.constraint(equalTo: appearancePicker.centerYAnchor),
-            appearancePicker.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -22),
-            appearancePicker.widthAnchor.constraint(equalToConstant: 111),
-            appearancePicker.heightAnchor.constraint(equalToConstant: 30),
-            appearancePicker.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -19),
+            settings.leadingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: 14),
+            settings.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -14),
+            settings.heightAnchor.constraint(equalToConstant: 32),
+            settings.bottomAnchor.constraint(equalTo: sidebar.bottomAnchor, constant: -15),
         ])
     }
 
@@ -1016,20 +1016,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func chooseZoom(_ sender: NSMenuItem) { canvas.animateZoom(to: Double(sender.tag) / 100) }
 
-    @objc func changeAppearance(_ sender: Any?) {
-        let mode: PasteboardAppearance?
-        if let item = sender as? NSMenuItem, let value = item.representedObject as? String {
-            mode = PasteboardAppearance(rawValue: value)
-        } else {
-            mode = sender as? PasteboardAppearance
+    @objc func showSettings(_ sender: Any?) {
+        canvas.finishEditing()
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController()
+            settingsWindow?.onChange = { [weak self] mode in self?.applyAppearance(mode) }
         }
-        guard let mode else { return }
+        settingsWindow?.present(selected: PasteboardAppearance.current)
+    }
+    func applyAppearance(_ mode: PasteboardAppearance) {
         mode.select()
-        appearancePicker.selected = mode
+        settingsWindow?.select(mode)
         window.backgroundColor = .pasteboardCanvas
         window.contentView?.needsDisplay = true
         canvas.needsDisplay = true
-        window.makeFirstResponder((showsGlobalReady || store.showsWorkspaceOverview) ? overview : canvas)
     }
 
     private func targetID(_ sender: Any?) -> UUID? {
@@ -1672,10 +1672,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let board = store.workspace.boards.first(where: { $0.id == id }) else { return false }
             return !canvas.hasPendingImports && !store.workspace.isContainer(board.id)
         }
-        if menuItem.action == #selector(changeAppearance(_:)) {
-            menuItem.state =
-                (menuItem.representedObject as? String) == PasteboardAppearance.current.rawValue ? .on : .off
-        }
         if menuItem.action == #selector(toggleMinimap(_:)) {
             menuItem.state = canvas.minimapEnabled ? .on : .off
         }
@@ -1798,6 +1794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let app = menu("Pasteboard")
         item(
             app, "About Pasteboard", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp)
+        item(app, "Settings…", #selector(showSettings(_:)), ",", target: self)
         item(app, "Check for Updates…", #selector(showUpdates(_:)), target: self)
         app.addItem(.separator())
         item(app, "Hide Pasteboard", #selector(NSApplication.hide(_:)), "h", target: NSApp)
@@ -1865,14 +1862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let view = menu("View")
         item(view, "Back to Parent Folder", #selector(goToParent(_:)), "[", target: self)
         view.addItem(.separator())
-        let appearance = NSMenu(title: "Appearance")
-        let appearanceItem = NSMenuItem(title: "Appearance", action: nil, keyEquivalent: "")
-        appearanceItem.submenu = appearance
-        view.addItem(appearanceItem)
-        for mode in PasteboardAppearance.allCases {
-            let option = item(appearance, mode.title, #selector(changeAppearance(_:)), target: self)
-            option.representedObject = mode.rawValue
-        }
+        item(view, "Appearance Settings…", #selector(showSettings(_:)), target: self)
         view.addItem(.separator())
         item(view, "Show Minimap", #selector(toggleMinimap(_:)), target: self)
         view.addItem(.separator())
