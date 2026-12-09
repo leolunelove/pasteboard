@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f7f5" />
+    <meta name="theme-color" content="#151820" />
     <meta
       name="description"
       content="Pasteboard is a visual worktable for Mac. Collect images, notes and colours on an infinite board. Download the early preview."
@@ -11,6 +11,20 @@
     <title>Pasteboard — A visual worktable for Mac</title>
     <link rel="canonical" href="https://leolunelove.github.io/pasteboard/" />
     <link rel="icon" href="assets/pasteboard-icon.png" type="image/png" />
+    <script>
+      try {
+        const mode =
+          localStorage.getItem("pasteboard-site-appearance") || "dark";
+        document.documentElement.dataset.theme =
+          mode === "system"
+            ? matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : mode === "light"
+              ? "light"
+              : "dark";
+      } catch {}
+    </script>
     <link rel="stylesheet" href="style.css" />
     <script src="app.js" defer></script>
   </head>
@@ -26,18 +40,43 @@
         />Pasteboard</a
       >
       <nav aria-label="Main navigation">
-        <a class="nav-download" href="https://github.com/leolunelove/pasteboard"
+        <a
+          class="nav-download nav-source"
+          href="https://github.com/leolunelove/pasteboard"
           >GitHub</a
         >
-        <button class="preview-link" data-preview>Work in progress</button>
+        <button class="preview-link" data-preview>
+          <span class="preview-full">Work in progress</span
+          ><span class="preview-short">Preview</span>
+        </button>
         <a class="nav-download" href="#download">Get the Mac app</a>
+        <button
+          class="appearance-trigger"
+          data-appearance
+          aria-label="Website appearance"
+          title="Website appearance"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <circle
+              cx="12"
+              cy="12"
+              r="8"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+            />
+            <path d="M12 4a8 8 0 0 0 0 16Z" fill="currentColor" />
+          </svg>
+        </button>
       </nav>
     </header>
     <main id="main">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-copy">
           <p class="eyebrow">A visual worktable for Mac</p>
-          <h1 id="hero-title">A place for all<br />the good bits.</h1>
+          <h1 id="hero-title">
+            A place for all<br /><span>the good bits.</span>
+          </h1>
           <p class="hero-description">
             That image. A passing thought. Just the right colour.<br
               class="desktop-break"
@@ -51,10 +90,11 @@
         </div>
         <figure class="app-preview">
           <img
-            src="assets/pasteboard-board.png"
+            data-board-preview
+            src="assets/pasteboard-board-dark.png"
             width="1220"
-            height="580"
-            alt="The Pasteboard Mac app with a sample board of artwork, text notes and three colour swatches."
+            height="820"
+            alt="The Pasteboard Mac app with a sample board of artwork and text notes."
           />
           <figcaption>
             A few references, a thought or two, and room to see what connects.
@@ -86,10 +126,40 @@
             <p>
               Your boards save locally on your Mac, with automatic backups.
               Export a board or selection as a PNG or PDF when it’s ready to
-              leave.
+              leave. Or send a selection straight to your phone with AirDrop.
             </p>
           </article>
         </div>
+      </section>
+      <section
+        class="appearance-section wrap"
+        aria-labelledby="appearance-title"
+      >
+        <div class="section-heading">
+          <p class="eyebrow">Made for a little focus</p>
+          <h2 id="appearance-title">Your work,<br />in focus.</h2>
+          <p class="section-description">
+            Charcoal surfaces. A touch of cobalt. Room for your ideas to do the
+            talking.
+          </p>
+          <p class="section-description">
+            Dark is the default. Choose Light or follow your Mac in Pasteboard’s
+            Settings.
+          </p>
+          <button class="text-button appearance-link" data-appearance>
+            Choose website appearance
+          </button>
+        </div>
+        <figure class="settings-preview">
+          <img
+            data-settings-preview
+            src="assets/pasteboard-settings-dark.png"
+            width="560"
+            height="390"
+            loading="lazy"
+            alt="Pasteboard Settings with Dark, Light and System appearance previews."
+          />
+        </figure>
       </section>
       <section
         class="download-section"
@@ -114,7 +184,7 @@
           </div>
           <div class="download-details">
             <div class="release-heading">
-              <h3>Pasteboard <span data-version>0.28.0</span></h3>
+              <h3>Pasteboard <span data-version>0.29.0</span></h3>
               <span class="release-tag">Early preview</span>
             </div>
             <p class="requirements">
@@ -152,7 +222,9 @@
           alt=""
         />Pasteboard</a
       >
-      <p class="creator-credit">Made by <a href="https://leolune.com">Leo Lune</a>.</p>
+      <p class="creator-credit">
+        Made by <a href="https://leolune.com">Leo Lune</a>.
+      </p>
       <button class="text-button" data-preview>About this preview</button>
     </footer>
     <dialog
@@ -178,6 +250,56 @@
         <p class="dialog-footnote">
           No account needed in the Mac app. Your boards stay on your Mac.
         </p>
+      </form>
+    </dialog>
+    <dialog
+      id="appearance-settings"
+      aria-labelledby="appearance-heading"
+      aria-describedby="appearance-description"
+    >
+      <form method="dialog">
+        <div class="dialog-heading">
+          <p class="eyebrow">Make yourself at home</p>
+          <button class="close-button" aria-label="Close appearance settings">
+            ×
+          </button>
+        </div>
+        <h2 id="appearance-heading">Appearance</h2>
+        <p class="section-description" id="appearance-description">
+          Choose how this website feels. Your Mac app has its own appearance
+          setting.
+        </p>
+        <fieldset class="appearance-options">
+          <legend class="sr-only">Website appearance</legend>
+          <label class="appearance-option"
+            ><input type="radio" name="appearance" value="dark" /><span
+              class="mini-app mini-dark"
+              aria-hidden="true"
+              ><i></i><b></b><em></em></span
+            ><span class="option-name">Dark</span
+            ><small>Pasteboard default</small></label
+          >
+          <label class="appearance-option"
+            ><input type="radio" name="appearance" value="light" /><span
+              class="mini-app mini-light"
+              aria-hidden="true"
+              ><i></i><b></b><em></em></span
+            ><span class="option-name">Light</span
+            ><small>A lighter worktable</small></label
+          >
+          <label class="appearance-option"
+            ><input type="radio" name="appearance" value="system" /><span
+              class="mini-app mini-system"
+              aria-hidden="true"
+              ><i></i><b></b><em></em></span
+            ><span class="option-name">System</span
+            ><small>Match your device</small></label
+          >
+        </fieldset>
+        <p class="dialog-footnote">
+          Your choice saves automatically in this browser.
+        </p>
+        <button class="button primary">Done</button>
       </form>
     </dialog>
   </body>
